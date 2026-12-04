@@ -343,7 +343,6 @@ function resolveCountryRule(countryName, codeRulesConfig = DEFAULT_CODE_RULES_CO
   const key = normalizeCountryKey(rawName);
   const list = Array.isArray(codeRulesConfig?.countries) ? codeRulesConfig.countries : [];
 
-  // 1. 直接匹配规则表中的国家名称
   const directMatched = list.find((item) => normalizeCountryKey(item.country) === key);
   if (directMatched) {
     return {
@@ -354,7 +353,6 @@ function resolveCountryRule(countryName, codeRulesConfig = DEFAULT_CODE_RULES_CO
     };
   }
 
-  // 2. 通过全球国家与别名索引匹配（如输入“伊朗”、“Iran”、“IR”、“阿联酋”、“迪拜”、“UAE”等）
   const worldEntry = WORLD_COUNTRY_LOOKUP.get(key);
   if (worldEntry) {
     const matchedByIso = list.find(
@@ -387,7 +385,6 @@ function resolveCountryRule(countryName, codeRulesConfig = DEFAULT_CODE_RULES_CO
   };
 }
 
-// 合并当前在册客户编号 + 历史已使用/已删除编号池，确保删除后编号永不回收、永不重复
 function getAllAllocatedCodes(customersList = [], usedCodesHistory = []) {
   const set = new Set();
   (customersList || []).forEach((c) => {
@@ -1080,7 +1077,7 @@ const LocalStoreAdapter = {
 // 4. 主应用组件
 // ============================================================================
 
-export default function ForeignTradeCRM() {
+export function ForeignTradeCRM() {
   const [loadingData, setLoadingData] = useState(true);
   const [customers, setCustomers] = useState([]);
   const [teamMembers, setTeamMembers] = useState(INITIAL_TEAM_MEMBERS);
@@ -1096,7 +1093,7 @@ export default function ForeignTradeCRM() {
   );
   const [followupMethods, setFollowupMethods] = useState([...FOLLOWUP_METHODS]);
   const [xlsxReady, setXlsxReady] = useState(false);
-  const [cloudSyncStatus, setCloudSyncStatus] = useState('LOCAL_ONLY'); // LOCAL_ONLY | READY | SYNCING | SYNCED | ERROR
+  const [cloudSyncStatus, setCloudSyncStatus] = useState('LOCAL_ONLY');
   const backupInputRef = useRef(null);
   const [storageWarning, setStorageWarning] = useState('');
 
@@ -1126,7 +1123,6 @@ export default function ForeignTradeCRM() {
     setToast({ id: Date.now(), message, type });
   };
 
-  // 读取 Vite 环境变量中的 Supabase 配置
   const supabaseConfig = useMemo(() => {
     try {
       const viteEnv =
@@ -1145,7 +1141,6 @@ export default function ForeignTradeCRM() {
     }
   }, []);
 
-  // 轻量级 Supabase REST 请求封装，读写 public.customers 与 public.crm_meta
   const supabaseRestRequest = async (path, { method = 'GET', body = null, params = '' } = {}) => {
     if (!supabaseConfig.enabled) {
       throw new Error('未配置 Supabase 环境变量');
@@ -1309,7 +1304,6 @@ export default function ForeignTradeCRM() {
       }
       setLoadingData(false);
 
-      // 若已配置 Supabase 环境变量：仅在本地尚未保存过客户数据时从云端拉取，避免刷新覆盖本地已修改客户
       if (supabaseConfig.enabled) {
         setCloudSyncStatus('SYNCING');
         try {
@@ -1339,7 +1333,6 @@ export default function ForeignTradeCRM() {
             setCustomers(parsedCloudCustomers);
             LocalStoreAdapter.saveCustomers(parsedCloudCustomers);
           } else if (Array.isArray(data.customers) && data.customers.length > 0) {
-            // 将本地当前客户状态同步对齐到云端，防止云端残留旧数据
             const localIds = new Set(data.customers.map((c) => c.id));
             for (const c of data.customers) {
               await upsertCustomerToCloud(c);
@@ -2536,7 +2529,10 @@ export default function ForeignTradeCRM() {
           currentUserId={currentUserId}
           currentProfile={currentProfile}
           customFieldsConfig={customFieldsConfig}
-          onUpdateCustomFieldsConfig={(nextConfig) => setCustomFieldsConfig(nextConfig)}
+          onUpdateCustomFieldsConfig={(nextConfig) => {
+            if (!isAdmin) return;
+            setCustomFieldsConfig(nextConfig);
+          }}
           onClose={() => setIsSwitchAccountModalOpen(false)}
           onSelectAccount={requestSwitchAccount}
           onUpdatePassword={handleUpdateMemberPassword}
@@ -3324,7 +3320,7 @@ function PermissionsCenterView({
 }
 
 // ============================================================================
-// 弹窗 1：新建 / 编辑客户档案（支持系统通用模板与自定义字段）
+// 弹窗 1：新建 / 编辑客户档案
 // ============================================================================
 
 const BUILT_IN_FIELD_DEFAULTS = {
@@ -3805,7 +3801,7 @@ function CustomerFormModal({
 }
 
 // ============================================================================
-// 抽屉：客户详情与跟进记录（支持自定义添加跟进方式，如 Zalo）
+// 抽屉：客户详情与跟进记录
 // ============================================================================
 
 function CustomerDetailDrawer({
@@ -4268,6 +4264,7 @@ function SwitchOrRegisterAccountModal({
   };
 
   const handleMoveField = (index, direction) => {
+    if (!isAdmin) return;
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= currentFieldOrder.length) return;
     const nextOrder = [...currentFieldOrder];
@@ -4280,6 +4277,7 @@ function SwitchOrRegisterAccountModal({
   };
 
   const handleUpdateFieldMeta = (fieldId, key, value) => {
+    if (!isAdmin) return;
     const isCustom = (customFieldsConfig?.customFields || []).some((f) => f.id === fieldId);
     if (isCustom) {
       onUpdateCustomFieldsConfig({
@@ -4304,6 +4302,7 @@ function SwitchOrRegisterAccountModal({
   };
 
   const handleAddCustomField = (presetLabel, presetPlaceholder) => {
+    if (!isAdmin) return;
     const cleanLabel = String(presetLabel ?? newFieldLabel).trim();
     if (!cleanLabel) return;
     const cleanPlaceholder = String(presetPlaceholder ?? newFieldPlaceholder).trim();
@@ -4329,6 +4328,7 @@ function SwitchOrRegisterAccountModal({
   };
 
   const handleRemoveCustomField = (fieldId) => {
+    if (!isAdmin) return;
     onUpdateCustomFieldsConfig({
       ...customFieldsConfig,
       fieldOrder: currentFieldOrder.filter((id) => id !== fieldId),
@@ -4369,54 +4369,58 @@ function SwitchOrRegisterAccountModal({
                   可新增如“客户网址”、“领英”、“Facebook”，也可调整顺序、修改原有字段名称与提示或隐藏字段
                 </p>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleAddCustomField('客户网址', 'https://www.company.com')}
-                  className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 font-medium"
-                >
-                  + 客户网址
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAddCustomField('领英', 'https://www.linkedin.com/in/...')}
-                  className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 font-medium"
-                >
-                  + 领英
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAddCustomField('Facebook', 'https://www.facebook.com/...')}
-                  className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 font-medium"
-                >
-                  + Facebook
-                </button>
-              </div>
+              {isAdmin && (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleAddCustomField('客户网址', 'https://www.company.com')}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 font-medium"
+                  >
+                    + 客户网址
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddCustomField('领英', 'https://www.linkedin.com/in/...')}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 font-medium"
+                  >
+                    + 领英
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddCustomField('Facebook', 'https://www.facebook.com/...')}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 font-medium"
+                  >
+                    + Facebook
+                  </button>
+                </div>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-              <input
-                type="text"
-                value={newFieldLabel}
-                onChange={(e) => setNewFieldLabel(e.target.value)}
-                placeholder="自定义字段名称，如：客户网址"
-                className="px-3 py-1.5 bg-white border border-stone-200 rounded-xl"
-              />
-              <input
-                type="text"
-                value={newFieldPlaceholder}
-                onChange={(e) => setNewFieldPlaceholder(e.target.value)}
-                placeholder="提示示例（选填）"
-                className="px-3 py-1.5 bg-white border border-stone-200 rounded-xl"
-              />
-              <button
-                type="button"
-                onClick={() => handleAddCustomField()}
-                className="px-3 py-1.5 bg-stone-800 hover:bg-stone-900 text-white font-semibold rounded-xl"
-              >
-                + 添加到通用模板
-              </button>
-            </div>
+            {isAdmin && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                <input
+                  type="text"
+                  value={newFieldLabel}
+                  onChange={(e) => setNewFieldLabel(e.target.value)}
+                  placeholder="自定义字段名称，如：客户网址"
+                  className="px-3 py-1.5 bg-white border border-stone-200 rounded-xl"
+                />
+                <input
+                  type="text"
+                  value={newFieldPlaceholder}
+                  onChange={(e) => setNewFieldPlaceholder(e.target.value)}
+                  placeholder="提示示例（选填）"
+                  className="px-3 py-1.5 bg-white border border-stone-200 rounded-xl"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleAddCustomField()}
+                  className="px-3 py-1.5 bg-stone-800 hover:bg-stone-900 text-white font-semibold rounded-xl"
+                >
+                  + 添加到通用模板
+                </button>
+              </div>
+            )}
 
             <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1 pt-1">
               {currentFieldOrder.map((fieldId, idx) => {
@@ -4429,9 +4433,10 @@ function SwitchOrRegisterAccountModal({
                     <span className="w-5 text-stone-400 font-mono">{idx + 1}.</span>
                     <input
                       type="text"
+                      disabled={!isAdmin}
                       value={info.label}
                       onChange={(e) => handleUpdateFieldMeta(fieldId, 'label', e.target.value)}
-                      className="w-32 px-2 py-1 border border-stone-200 rounded-lg font-medium text-stone-800"
+                      className="w-32 px-2 py-1 border border-stone-200 rounded-lg font-medium text-stone-800 disabled:bg-stone-50"
                       title="修改字段显示名称"
                     />
                     {fieldId !== 'customerCode' &&
@@ -4440,18 +4445,20 @@ function SwitchOrRegisterAccountModal({
                       fieldId !== 'nextFollowup' && (
                         <input
                           type="text"
+                          disabled={!isAdmin}
                           value={info.placeholder}
                           onChange={(e) =>
                             handleUpdateFieldMeta(fieldId, 'placeholder', e.target.value)
                           }
                           placeholder="输入提示示例..."
-                          className="flex-1 min-w-[120px] px-2 py-1 border border-stone-200 rounded-lg text-stone-600"
+                          className="flex-1 min-w-[120px] px-2 py-1 border border-stone-200 rounded-lg text-stone-600 disabled:bg-stone-50"
                           title="修改输入提示"
                         />
                       )}
-                    <label className="inline-flex items-center gap-1 text-[11px] text-stone-600 cursor-pointer">
+                    <label className="inline-flex items-center gap-1 text-[11px] text-stone-600">
                       <input
                         type="checkbox"
+                        disabled={!isAdmin}
                         checked={!info.hidden}
                         onChange={(e) =>
                           handleUpdateFieldMeta(fieldId, 'hidden', !e.target.checked)
@@ -4459,30 +4466,34 @@ function SwitchOrRegisterAccountModal({
                       />
                       <span>显示</span>
                     </label>
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={() => handleMoveField(idx, -1)}
-                      className="px-2 py-0.5 rounded border border-stone-200 text-stone-700 hover:bg-stone-100 disabled:opacity-35"
-                    >
-                      上移
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === currentFieldOrder.length - 1}
-                      onClick={() => handleMoveField(idx, 1)}
-                      className="px-2 py-0.5 rounded border border-stone-200 text-stone-700 hover:bg-stone-100 disabled:opacity-35"
-                    >
-                      下移
-                    </button>
-                    {info.isCustom && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveCustomField(fieldId)}
-                        className="px-2 py-0.5 rounded text-rose-600 hover:bg-rose-50"
-                      >
-                        移除
-                      </button>
+                    {isAdmin && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveField(idx, -1)}
+                          className="px-2 py-0.5 rounded border border-stone-200 text-stone-700 hover:bg-stone-100 disabled:opacity-35"
+                        >
+                          上移
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === currentFieldOrder.length - 1}
+                          onClick={() => handleMoveField(idx, 1)}
+                          className="px-2 py-0.5 rounded border border-stone-200 text-stone-700 hover:bg-stone-100 disabled:opacity-35"
+                        >
+                          下移
+                        </button>
+                        {info.isCustom && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCustomField(fieldId)}
+                            className="px-2 py-0.5 rounded text-rose-600 hover:bg-rose-50"
+                          >
+                            移除
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 );
@@ -4844,7 +4855,7 @@ function ScoringConfigModal({ dimensions, onClose, onSave, onReset }) {
 }
 
 // ============================================================================
-// 弹窗 5：客户编号规则管理窗口（管理员可配置，业务员只读查看）
+// 弹窗 5：客户编号规则管理窗口
 // ============================================================================
 
 function CodeRulesModal({ isAdmin, codeRules, customers, usedCodesHistory, onClose, onSave, showToast }) {
@@ -5167,3 +5178,5 @@ function CodeRulesModal({ isAdmin, codeRules, customers, usedCodesHistory, onClo
     </div>
   );
 }
+
+export default ForeignTradeCRM;
