@@ -15,6 +15,10 @@ import {
   Sliders,
   KeyRound,
   Lock,
+  Edit3,
+  MessageSquare,
+  ArrowRightLeft,
+  Calendar,
 } from 'lucide-react';
 
 // ============================================================================
@@ -54,216 +58,45 @@ const DEFAULT_CUSTOM_FIELDS_CONFIG = {
   customFields: [],
 };
 
-// 全球国家与地区标准 ISO 二字代码库（支持中文常用名、别名、英文名与代码直接匹配）
 const WORLD_COUNTRY_ENTRIES = [
   { code: 'CN', name: '中国', aliases: ['China', 'PRC', '中国大陆'] },
   { code: 'HK', name: '中国香港', aliases: ['香港', 'Hong Kong'] },
   { code: 'MO', name: '中国澳门', aliases: ['澳门', 'Macau', 'Macao'] },
   { code: 'TW', name: '中国台湾', aliases: ['台湾', 'Taiwan'] },
-  { code: 'US', name: '美国', aliases: ['USA', 'United States', 'America', '美利坚合众国'] },
+  { code: 'US', name: '美国', aliases: ['USA', 'United States', 'America'] },
   { code: 'SA', name: '沙特阿拉伯', aliases: ['沙特', 'Saudi Arabia', 'KSA'] },
   { code: 'VN', name: '越南', aliases: ['Vietnam', 'Viet Nam'] },
-  { code: 'AE', name: '阿联酋', aliases: ['阿拉伯联合酋长国', 'UAE', 'United Arab Emirates', '迪拜', 'Dubai'] },
+  { code: 'AE', name: '阿联酋', aliases: ['UAE', 'United Arab Emirates', '迪拜', 'Dubai'] },
   { code: 'IN', name: '印度', aliases: ['India'] },
   { code: 'RU', name: '俄罗斯', aliases: ['Russia', 'Russian Federation'] },
   { code: 'CL', name: '智利', aliases: ['Chile'] },
-  { code: 'IR', name: '伊朗', aliases: ['Iran', 'Islamic Republic of Iran'] },
-  { code: 'IQ', name: '伊拉克', aliases: ['Iraq'] },
-  { code: 'TR', name: '土耳其', aliases: ['Turkey', 'Turkiye', 'Türkiye'] },
+  { code: 'TR', name: '土耳其', aliases: ['Turkey', 'Turkiye'] },
   { code: 'EG', name: '埃及', aliases: ['Egypt'] },
   { code: 'BR', name: '巴西', aliases: ['Brazil'] },
   { code: 'MX', name: '墨西哥', aliases: ['Mexico'] },
   { code: 'DE', name: '德国', aliases: ['Germany'] },
-  { code: 'GB', name: '英国', aliases: ['UK', 'United Kingdom', 'Britain', 'England'] },
+  { code: 'GB', name: '英国', aliases: ['UK', 'United Kingdom'] },
   { code: 'FR', name: '法国', aliases: ['France'] },
   { code: 'IT', name: '意大利', aliases: ['Italy'] },
   { code: 'ES', name: '西班牙', aliases: ['Spain'] },
-  { code: 'PT', name: '葡萄牙', aliases: ['Portugal'] },
-  { code: 'NL', name: '荷兰', aliases: ['Netherlands', 'Holland'] },
-  { code: 'BE', name: '比利时', aliases: ['Belgium'] },
-  { code: 'CH', name: '瑞士', aliases: ['Switzerland'] },
-  { code: 'AT', name: '奥地利', aliases: ['Austria'] },
-  { code: 'SE', name: '瑞典', aliases: ['Sweden'] },
-  { code: 'NO', name: '挪威', aliases: ['Norway'] },
-  { code: 'FI', name: '芬兰', aliases: ['Finland'] },
-  { code: 'DK', name: '丹麦', aliases: ['Denmark'] },
-  { code: 'PL', name: '波兰', aliases: ['Poland'] },
-  { code: 'CZ', name: '捷克', aliases: ['Czechia', 'Czech Republic'] },
-  { code: 'SK', name: '斯洛伐克', aliases: ['Slovakia'] },
-  { code: 'HU', name: '匈牙利', aliases: ['Hungary'] },
-  { code: 'RO', name: '罗马尼亚', aliases: ['Romania'] },
-  { code: 'BG', name: '保加利亚', aliases: ['Bulgaria'] },
-  { code: 'GR', name: '希腊', aliases: ['Greece'] },
-  { code: 'UA', name: '乌克兰', aliases: ['Ukraine'] },
-  { code: 'BY', name: '白俄罗斯', aliases: ['Belarus'] },
-  { code: 'KZ', name: '哈萨克斯坦', aliases: ['Kazakhstan'] },
-  { code: 'UZ', name: '乌兹别克斯坦', aliases: ['Uzbekistan'] },
-  { code: 'TM', name: '土库曼斯坦', aliases: ['Turkmenistan'] },
-  { code: 'KG', name: '吉尔吉斯斯坦', aliases: ['Kyrgyzstan'] },
-  { code: 'TJ', name: '塔吉克斯坦', aliases: ['Tajikistan'] },
-  { code: 'MN', name: '蒙古', aliases: ['蒙古国', 'Mongolia'] },
   { code: 'JP', name: '日本', aliases: ['Japan'] },
-  { code: 'KR', name: '韩国', aliases: ['南韩', 'Korea', 'South Korea', 'Republic of Korea'] },
-  { code: 'KP', name: '朝鲜', aliases: ['North Korea'] },
+  { code: 'KR', name: '韩国', aliases: ['Korea', 'South Korea'] },
   { code: 'TH', name: '泰国', aliases: ['Thailand'] },
-  { code: 'MY', name: '马来西亚', aliases: ['大马', 'Malaysia'] },
+  { code: 'MY', name: '马来西亚', aliases: ['Malaysia'] },
   { code: 'SG', name: '新加坡', aliases: ['Singapore'] },
   { code: 'ID', name: '印度尼西亚', aliases: ['印尼', 'Indonesia'] },
   { code: 'PH', name: '菲律宾', aliases: ['Philippines'] },
-  { code: 'MM', name: '缅甸', aliases: ['Myanmar', 'Burma'] },
-  { code: 'KH', name: '柬埔寨', aliases: ['Cambodia'] },
-  { code: 'LA', name: '老挝', aliases: ['Laos'] },
-  { code: 'BN', name: '文莱', aliases: ['Brunei'] },
-  { code: 'TL', name: '东帝汶', aliases: ['Timor-Leste', 'East Timor'] },
-  { code: 'PK', name: '巴基斯坦', aliases: ['Pakistan'] },
-  { code: 'BD', name: '孟加拉国', aliases: ['孟加拉', 'Bangladesh'] },
-  { code: 'LK', name: '斯里兰卡', aliases: ['Sri Lanka'] },
-  { code: 'NP', name: '尼泊尔', aliases: ['Nepal'] },
-  { code: 'BT', name: '不丹', aliases: ['Bhutan'] },
-  { code: 'MV', name: '马尔代夫', aliases: ['Maldives'] },
-  { code: 'AF', name: '阿富汗', aliases: ['Afghanistan'] },
-  { code: 'IL', name: '以色列', aliases: ['Israel'] },
-  { code: 'JO', name: '约旦', aliases: ['Jordan'] },
-  { code: 'LB', name: '黎巴嫩', aliases: ['Lebanon'] },
-  { code: 'SY', name: '叙利亚', aliases: ['Syria'] },
-  { code: 'KW', name: '科威特', aliases: ['Kuwait'] },
-  { code: 'QA', name: '卡塔尔', aliases: ['Qatar'] },
-  { code: 'BH', name: '巴林', aliases: ['Bahrain'] },
-  { code: 'OM', name: '阿曼', aliases: ['Oman'] },
-  { code: 'YE', name: '也门', aliases: ['Yemen'] },
-  { code: 'GE', name: '格鲁吉亚', aliases: ['Georgia'] },
-  { code: 'AM', name: '亚美尼亚', aliases: ['Armenia'] },
-  { code: 'AZ', name: '阿塞拜疆', aliases: ['Azerbaijan'] },
-  { code: 'CY', name: '塞浦路斯', aliases: ['Cyprus'] },
   { code: 'AU', name: '澳大利亚', aliases: ['澳洲', 'Australia'] },
-  { code: 'NZ', name: '新西兰', aliases: ['New Zealand'] },
-  { code: 'PG', name: '巴布亚新几内亚', aliases: ['Papua New Guinea'] },
-  { code: 'FJ', name: '斐济', aliases: ['Fiji'] },
-  { code: 'SB', name: '所罗门群岛', aliases: ['Solomon Islands'] },
-  { code: 'VU', name: '瓦努阿图', aliases: ['Vanuatu'] },
-  { code: 'WS', name: '萨摩亚', aliases: ['Samoa'] },
-  { code: 'TO', name: '汤加', aliases: ['Tonga'] },
   { code: 'CA', name: '加拿大', aliases: ['Canada'] },
-  { code: 'AR', name: '阿根廷', aliases: ['Argentina'] },
-  { code: 'PE', name: '秘鲁', aliases: ['Peru'] },
-  { code: 'CO', name: '哥伦比亚', aliases: ['Colombia'] },
-  { code: 'VE', name: '委内瑞拉', aliases: ['Venezuela'] },
-  { code: 'EC', name: '厄瓜多尔', aliases: ['Ecuador'] },
-  { code: 'BO', name: '玻利维亚', aliases: ['Bolivia'] },
-  { code: 'PY', name: '巴拉圭', aliases: ['Paraguay'] },
-  { code: 'UY', name: '乌拉圭', aliases: ['Uruguay'] },
-  { code: 'GY', name: '圭亚那', aliases: ['Guyana'] },
-  { code: 'SR', name: '苏里南', aliases: ['Suriname'] },
-  { code: 'CR', name: '哥斯达黎加', aliases: ['Costa Rica'] },
-  { code: 'PA', name: '巴拿马', aliases: ['Panama'] },
-  { code: 'GT', name: '危地马拉', aliases: ['Guatemala'] },
-  { code: 'HN', name: '洪都拉斯', aliases: ['Honduras'] },
-  { code: 'SV', name: '萨尔瓦多', aliases: ['El Salvador'] },
-  { code: 'NI', name: '尼加拉瓜', aliases: ['Nicaragua'] },
-  { code: 'BZ', name: '伯利兹', aliases: ['Belize'] },
-  { code: 'CU', name: '古巴', aliases: ['Cuba'] },
-  { code: 'DO', name: '多米尼加', aliases: ['多米尼加共和国', 'Dominican Republic'] },
-  { code: 'HT', name: '海地', aliases: ['Haiti'] },
-  { code: 'JM', name: '牙买加', aliases: ['Jamaica'] },
-  { code: 'TT', name: '特立尼达和多巴哥', aliases: ['Trinidad and Tobago'] },
-  { code: 'BS', name: '巴哈马', aliases: ['Bahamas'] },
-  { code: 'BB', name: '巴巴多斯', aliases: ['Barbados'] },
-  { code: 'PR', name: '波多黎各', aliases: ['Puerto Rico'] },
   { code: 'ZA', name: '南非', aliases: ['South Africa'] },
   { code: 'NG', name: '尼日利亚', aliases: ['Nigeria'] },
   { code: 'KE', name: '肯尼亚', aliases: ['Kenya'] },
-  { code: 'ET', name: '埃塞俄比亚', aliases: ['Ethiopia'] },
-  { code: 'GH', name: '加纳', aliases: ['Ghana'] },
-  { code: 'TZ', name: '坦桑尼亚', aliases: ['Tanzania'] },
-  { code: 'UG', name: '乌干达', aliases: ['Uganda'] },
-  { code: 'DZ', name: '阿尔及利亚', aliases: ['Algeria'] },
-  { code: 'MA', name: '摩洛哥', aliases: ['Morocco'] },
-  { code: 'TN', name: '突尼斯', aliases: ['Tunisia'] },
-  { code: 'LY', name: '利比亚', aliases: ['Libya'] },
-  { code: 'SD', name: '苏丹', aliases: ['Sudan'] },
-  { code: 'SS', name: '南苏丹', aliases: ['South Sudan'] },
-  { code: 'AO', name: '安哥拉', aliases: ['Angola'] },
-  { code: 'MZ', name: '莫桑比克', aliases: ['Mozambique'] },
-  { code: 'ZM', name: '赞比亚', aliases: ['Zambia'] },
-  { code: 'ZW', name: '津巴布韦', aliases: ['Zimbabwe'] },
-  { code: 'BW', name: '博茨瓦纳', aliases: ['Botswana'] },
-  { code: 'NA', name: '纳米比亚', aliases: ['Namibia'] },
-  { code: 'SN', name: '塞内加尔', aliases: ['Senegal'] },
-  { code: 'CI', name: '科特迪瓦', aliases: ['象牙海岸', "Cote d'Ivoire", 'Ivory Coast'] },
-  { code: 'CM', name: '喀麦隆', aliases: ['Cameroon'] },
-  { code: 'CD', name: '刚果（金）', aliases: ['刚果民主共和国', 'DRC', 'Congo-Kinshasa'] },
-  { code: 'CG', name: '刚果（布）', aliases: ['刚果共和国', 'Congo-Brazzaville'] },
-  { code: 'GA', name: '加蓬', aliases: ['Gabon'] },
-  { code: 'GQ', name: '赤道几内亚', aliases: ['Equatorial Guinea'] },
-  { code: 'GN', name: '几内亚', aliases: ['Guinea'] },
-  { code: 'ML', name: '马里', aliases: ['Mali'] },
-  { code: 'BF', name: '布基纳法索', aliases: ['Burkina Faso'] },
-  { code: 'NE', name: '尼日尔', aliases: ['Niger'] },
-  { code: 'TD', name: '乍得', aliases: ['Chad'] },
-  { code: 'MR', name: '毛里塔尼亚', aliases: ['Mauritania'] },
-  { code: 'BJ', name: '贝宁', aliases: ['Benin'] },
-  { code: 'TG', name: '多哥', aliases: ['Togo'] },
-  { code: 'SL', name: '塞拉利昂', aliases: ['Sierra Leone'] },
-  { code: 'LR', name: '利比里亚', aliases: ['Liberia'] },
-  { code: 'GM', name: '冈比亚', aliases: ['Gambia'] },
-  { code: 'GW', name: '几内亚比绍', aliases: ['Guinea-Bissau'] },
-  { code: 'CV', name: '佛得角', aliases: ['Cape Verde', 'Cabo Verde'] },
-  { code: 'RW', name: '卢旺达', aliases: ['Rwanda'] },
-  { code: 'BI', name: '布隆迪', aliases: ['Burundi'] },
-  { code: 'SO', name: '索马里', aliases: ['Somalia'] },
-  { code: 'DJ', name: '吉布提', aliases: ['Djibouti'] },
-  { code: 'ER', name: '厄立特里亚', aliases: ['Eritrea'] },
-  { code: 'MW', name: '马拉维', aliases: ['Malawi'] },
-  { code: 'MG', name: '马达加斯加', aliases: ['Madagascar'] },
-  { code: 'MU', name: '毛里求斯', aliases: ['Mauritius'] },
-  { code: 'SC', name: '塞舌尔', aliases: ['Seychelles'] },
-  { code: 'KM', name: '科摩罗', aliases: ['Comoros'] },
-  { code: 'LS', name: '莱索托', aliases: ['Lesotho'] },
-  { code: 'SZ', name: '斯威士兰', aliases: ['埃斯瓦蒂尼', 'Eswatini', 'Swaziland'] },
-  { code: 'CF', name: '中非', aliases: ['中非共和国', 'Central African Republic'] },
-  { code: 'ST', name: '圣多美和普林西比', aliases: ['Sao Tome and Principe'] },
-  { code: 'IE', name: '爱尔兰', aliases: ['Ireland'] },
-  { code: 'IS', name: '冰岛', aliases: ['Iceland'] },
-  { code: 'LU', name: '卢森堡', aliases: ['Luxembourg'] },
-  { code: 'MC', name: '摩纳哥', aliases: ['Monaco'] },
-  { code: 'LI', name: '列支敦士登', aliases: ['Liechtenstein'] },
-  { code: 'AD', name: '安道尔', aliases: ['Andorra'] },
-  { code: 'SM', name: '圣马力诺', aliases: ['San Marino'] },
-  { code: 'VA', name: '梵蒂冈', aliases: ['Vatican'] },
-  { code: 'MT', name: '马耳他', aliases: ['Malta'] },
-  { code: 'EE', name: '爱沙尼亚', aliases: ['Estonia'] },
-  { code: 'LV', name: '拉脱维亚', aliases: ['Latvia'] },
-  { code: 'LT', name: '立陶宛', aliases: ['Lithuania'] },
-  { code: 'MD', name: '摩尔多瓦', aliases: ['Moldova'] },
-  { code: 'HR', name: '克罗地亚', aliases: ['Croatia'] },
-  { code: 'SI', name: '斯洛文尼亚', aliases: ['Slovenia'] },
-  { code: 'RS', name: '塞尔维亚', aliases: ['Serbia'] },
-  { code: 'BA', name: '波黑', aliases: ['波斯尼亚和黑塞哥维那', 'Bosnia and Herzegovina'] },
-  { code: 'ME', name: '黑山', aliases: ['Montenegro'] },
-  { code: 'MK', name: '北马其顿', aliases: ['马其顿', 'North Macedonia'] },
-  { code: 'AL', name: '阿尔巴尼亚', aliases: ['Albania'] },
-  { code: 'XK', name: '科索沃', aliases: ['Kosovo'] },
-  { code: 'PS', name: '巴勒斯坦', aliases: ['Palestine'] },
-  { code: 'KI', name: '基里巴斯', aliases: ['Kiribati'] },
-  { code: 'FM', name: '密克罗尼西亚', aliases: ['Micronesia'] },
-  { code: 'MH', name: '马绍尔群岛', aliases: ['Marshall Islands'] },
-  { code: 'PW', name: '帕劳', aliases: ['Palau'] },
-  { code: 'NR', name: '瑙鲁', aliases: ['Nauru'] },
-  { code: 'TV', name: '图瓦卢', aliases: ['Tuvalu'] },
-  { code: 'AG', name: '安提瓜和巴布达', aliases: ['Antigua and Barbuda'] },
-  { code: 'DM', name: '多米尼克', aliases: ['Dominica'] },
-  { code: 'GD', name: '格林纳达', aliases: ['Grenada'] },
-  { code: 'KN', name: '圣基茨和尼维斯', aliases: ['Saint Kitts and Nevis'] },
-  { code: 'LC', name: '圣卢西亚', aliases: ['Saint Lucia'] },
-  { code: 'VC', name: '圣文森特和格林纳丁斯', aliases: ['Saint Vincent and the Grenadines'] },
 ];
 
-// 构建全球国家快速查询索引（支持中文全称、常见简称、英文名、二字国家码）
 const WORLD_COUNTRY_LOOKUP = (() => {
   const map = new Map();
   WORLD_COUNTRY_ENTRIES.forEach((entry) => {
-    const codeKey = entry.code.toLowerCase();
-    map.set(codeKey, entry);
+    map.set(entry.code.toLowerCase(), entry);
     map.set(entry.name.toLowerCase(), entry);
     (entry.aliases || []).forEach((alias) => {
       map.set(String(alias).trim().toLowerCase(), entry);
@@ -271,6 +104,24 @@ const WORLD_COUNTRY_LOOKUP = (() => {
   });
   return map;
 })();
+
+function normalizeCountryKey(countryName) {
+  return String(countryName || '').trim().toLowerCase();
+}
+
+function sanitizeCountryCode(rawCode, fallback = 'GL') {
+  const cleaned = String(rawCode || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  return cleaned || fallback;
+}
+
+function formatCustomerCode(prefix, seq, digits = 4) {
+  const safePrefix = sanitizeCountryCode(prefix, 'GL');
+  const safeDigits = Math.max(2, Math.min(8, Number(digits) || 4));
+  const safeSeq = Math.max(1, Number(seq) || 1);
+  return `${safePrefix}-${String(safeSeq).padStart(safeDigits, '0')}`;
+}
 
 function mergeWorldCountriesIntoRules(baseRules) {
   const safeDigits = Math.max(2, Math.min(8, Number(baseRules?.digits) || 4));
@@ -313,30 +164,11 @@ function mergeWorldCountriesIntoRules(baseRules) {
   };
 }
 
-// 默认国家 / 地区编号规则（内置全球全部国家/地区，按实际顺序从 0001 开始顺延，序号不回收、不复用）
 const DEFAULT_CODE_RULES_CONFIG = mergeWorldCountriesIntoRules({
   digits: 4,
   defaultCode: 'GL',
   countries: [],
 });
-
-function normalizeCountryKey(countryName) {
-  return String(countryName || '').trim().toLowerCase();
-}
-
-function sanitizeCountryCode(rawCode, fallback = 'GL') {
-  const cleaned = String(rawCode || '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '');
-  return cleaned || fallback;
-}
-
-function formatCustomerCode(prefix, seq, digits = 4) {
-  const safePrefix = sanitizeCountryCode(prefix, 'GL');
-  const safeDigits = Math.max(2, Math.min(8, Number(digits) || 4));
-  const safeSeq = Math.max(1, Number(seq) || 1);
-  return `${safePrefix}-${String(safeSeq).padStart(safeDigits, '0')}`;
-}
 
 function resolveCountryRule(countryName, codeRulesConfig = DEFAULT_CODE_RULES_CONFIG) {
   const rawName = String(countryName || '').trim();
@@ -640,6 +472,7 @@ const INITIAL_CUSTOMERS = [
     },
     ownerId: 'u_sales1',
     ownerName: 'Lanette',
+    createdAt: getTodayStr(),
     lastContact: getOffsetDateStr(-1),
     nextFollowup: getTodayStr(),
     notes: '客户对设备节拍要求较高，已发送第二版技术方案与CIF报价单，今天需确认工厂考察时间。',
@@ -687,6 +520,7 @@ const INITIAL_CUSTOMERS = [
     },
     ownerId: 'u_sales2',
     ownerName: 'Alex Chen',
+    createdAt: getOffsetDateStr(-2),
     lastContact: getOffsetDateStr(-4),
     nextFollowup: getOffsetDateStr(-1),
     notes: '智利本地新能源工程商，近期有光伏支架项目招标，需尽快推进技术规格确认。',
@@ -726,6 +560,7 @@ const INITIAL_CUSTOMERS = [
     },
     ownerId: 'u_sales1',
     ownerName: 'Lanette',
+    createdAt: getOffsetDateStr(-5),
     lastContact: getOffsetDateStr(-2),
     nextFollowup: getOffsetDateStr(15),
     notes: '已完成合同签署与首付款到账，安排生产排期与海运订舱节点回访。',
@@ -765,6 +600,7 @@ const INITIAL_CUSTOMERS = [
     },
     ownerId: 'u_sales3',
     ownerName: 'Mei Lin',
+    createdAt: getTodayStr(),
     lastContact: getTodayStr(),
     nextFollowup: getOffsetDateStr(2),
     notes: '通过谷歌搜索找到我们，已发送产品手册与视频链接，2天后跟进确认需求。',
@@ -1666,7 +1502,13 @@ export function ForeignTradeCRM() {
 
   const filteredCustomers = useMemo(() => {
     return visibleCustomers.filter((c) => {
-      if (filterTier !== 'ALL' && c.tier !== filterTier) return false;
+      if (filterTier !== 'ALL') {
+        if (filterTier === 'HIGH_SA') {
+          if (c.tier !== 'S' && c.tier !== 'A') return false;
+        } else if (c.tier !== filterTier) {
+          return false;
+        }
+      }
       if (filterStage !== 'ALL' && c.stage !== filterStage) return false;
       if (filterSource !== 'ALL' && (c.source || SOURCES[0]) !== filterSource) return false;
       if (isAdmin && filterOwner !== 'ALL' && c.ownerId !== filterOwner) return false;
@@ -2169,7 +2011,7 @@ export function ForeignTradeCRM() {
 
   if (loadingData) {
     return (
-      <div className="min-h-screen bg-[#f6f5f2] flex items-center justify-center text-stone-600 text-sm">
+      <div className="min-h-dvh bg-[#f6f5f2] flex items-center justify-center text-stone-600 text-sm">
         正在加载本地客户档案与工作台...
       </div>
     );
@@ -2178,7 +2020,10 @@ export function ForeignTradeCRM() {
   const pendingTransferCount = transferRequests.filter((r) => r.status === 'PENDING').length;
 
   return (
-    <div className="min-h-screen bg-[#f6f5f2] text-stone-800 flex flex-col">
+    <div
+      className="min-h-dvh bg-[#f6f5f2] text-stone-800 flex flex-col overflow-x-clip touch-pan-y"
+      style={{ WebkitOverflowScrolling: 'touch' }}
+    >
       {toast && (
         <div
           className={`fixed bottom-5 right-5 z-[60] px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold text-white transition-all ${
@@ -2207,21 +2052,21 @@ export function ForeignTradeCRM() {
       )}
 
       <header className="bg-white/95 backdrop-blur border-b border-stone-200/90 sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-stone-800 text-stone-50 flex items-center justify-center shrink-0">
-              <Globe className="w-5 h-5" />
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-14 sm:h-16 py-2 sm:py-0 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-stone-800 text-stone-50 flex items-center justify-center shrink-0">
+              <Globe className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="truncate">
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold text-stone-900 tracking-tight truncate">
+                <h1 className="text-sm sm:text-base font-bold text-stone-900 tracking-tight truncate">
                   GlobalTrade CRM
                 </h1>
                 <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 text-stone-700 border border-stone-200/80">
                   外贸跟进工作台
                 </span>
               </div>
-              <p className="text-[11px] text-stone-400 truncate">
+              <p className="hidden sm:block text-[11px] text-stone-400 truncate">
                 每日跟进提醒 · 客户评分分级 · Excel 双向流转 · 多业务员协同
               </p>
             </div>
@@ -2247,17 +2092,17 @@ export function ForeignTradeCRM() {
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setIsSwitchAccountModalOpen(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-800 flex items-center gap-1.5 transition-colors"
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-800 flex items-center gap-1.5 transition-colors"
               title="系统设置与账号切换"
             >
-              <Award className="w-3.5 h-3.5 text-stone-600" />
-              <span>{currentProfile?.name}</span>
-              <span className="text-stone-400">·</span>
-              <span className="text-stone-600">{getRoleLabel(currentProfile?.role)}</span>
+              <Award className="w-3.5 h-3.5 text-stone-600 shrink-0" />
+              <span className="truncate max-w-[76px] sm:max-w-none">{currentProfile?.name}</span>
+              <span className="hidden sm:inline text-stone-400">·</span>
+              <span className="hidden sm:inline text-stone-600">{getRoleLabel(currentProfile?.role)}</span>
             </button>
 
             <button
@@ -2313,21 +2158,24 @@ export function ForeignTradeCRM() {
                 setEditingCustomer(null);
                 setIsCustomerModalOpen(true);
               }}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-800 hover:bg-stone-900 text-white shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-semibold bg-stone-800 hover:bg-stone-900 text-white shadow-sm flex items-center gap-1 transition-colors cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               <span>录入新客户</span>
             </button>
           </div>
         </div>
       </header>
 
-      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 flex flex-col md:flex-row gap-6 items-start">
-        <aside className="w-full md:w-56 shrink-0 bg-white rounded-2xl border border-stone-200/90 p-2.5 space-y-1 md:sticky md:top-22">
+      <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex-1 flex flex-col md:flex-row gap-4 sm:gap-6 items-start">
+        <aside
+          className="w-full md:w-56 shrink-0 bg-white rounded-2xl border border-stone-200/90 p-2 sm:p-2.5 flex md:flex-col gap-1 overflow-x-auto overscroll-x-contain md:overflow-visible md:sticky md:top-22 touch-pan-x"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
           <button
             type="button"
             onClick={() => setActiveTab('dashboard')}
-            className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
+            className={`shrink-0 whitespace-nowrap md:w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
               activeTab === 'dashboard'
                 ? 'bg-stone-800 text-white'
                 : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
@@ -2353,7 +2201,7 @@ export function ForeignTradeCRM() {
           <button
             type="button"
             onClick={() => setActiveTab('customers')}
-            className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
+            className={`shrink-0 whitespace-nowrap md:w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
               activeTab === 'customers'
                 ? 'bg-stone-800 text-white'
                 : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
@@ -2375,7 +2223,7 @@ export function ForeignTradeCRM() {
           <button
             type="button"
             onClick={() => setActiveTab('excel')}
-            className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
+            className={`shrink-0 whitespace-nowrap md:w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
               activeTab === 'excel'
                 ? 'bg-stone-800 text-white'
                 : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
@@ -2390,7 +2238,7 @@ export function ForeignTradeCRM() {
           <button
             type="button"
             onClick={() => setActiveTab('permissions')}
-            className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
+            className={`shrink-0 whitespace-nowrap md:w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
               activeTab === 'permissions'
                 ? 'bg-stone-800 text-white'
                 : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
@@ -2681,7 +2529,7 @@ export function ForeignTradeCRM() {
 }
 
 // ============================================================================
-// 视图 1：工作台与每日跟进提醒
+// 视图 1：工作台、每日跟进提醒与按月/按日新增客户统计
 // ============================================================================
 
 function DashboardView({
@@ -3032,7 +2880,7 @@ function CustomersView({
   onTransfer,
 }) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0 w-full">
       <div className="bg-white rounded-2xl border border-stone-200/90 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -3060,6 +2908,7 @@ function CustomersView({
             className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white text-stone-700"
           >
             <option value="ALL">全部评级</option>
+            <option value="HIGH_SA">S / A 级</option>
             <option value="S">S 级</option>
             <option value="A">A 级</option>
             <option value="B">B 级</option>
@@ -3126,6 +2975,1642 @@ function CustomersView({
             >
               <span>建档：{filterCreatedDate}</span>
               <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {customers.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-stone-200/90 py-14 text-center text-xs text-stone-400">
+          没有符合当前筛选条件的客户
+        </div>
+      ) : (
+        <div
+          className="bg-white rounded-2xl border border-stone-200/90 overflow-x-auto overscroll-x-contain touch-pan-x touch-pan-y w-full"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          <table className="w-full text-left border-collapse text-xs min-w-[680px] sm:min-w-[780px]">
+            <thead>
+              <tr className="border-b border-stone-100 bg-stone-50/80 text-stone-500">
+                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">编号</th>
+                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">客户公司 / 联系人</th>
+                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">国家 / 意向产品</th>
+                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">阶段 / 评级</th>
+                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">下次跟进</th>
+                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">归属</th>
+                <th className="py-3 px-3.5 font-semibold text-right whitespace-nowrap">操作</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {customers.map((c) => {
+                const fStatus = getFollowupStatus(c.nextFollowup, c.stage);
+                return (
+                  <tr key={c.id} className="hover:bg-stone-50/70">
+                    <td className="py-3 px-3.5 font-mono font-semibold text-stone-700 whitespace-nowrap">
+                      {c.customerCode || '-'}
+                    </td>
+                    <td className="py-3 px-3.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenDrawer(c)}
+                        className="font-semibold text-stone-900 hover:underline text-left block"
+                      >
+                        {c.companyName || c.contactName || '未命名客户'}
+                      </button>
+                      <div className="text-stone-500 mt-0.5">
+                        {[c.contactName, c.jobTitle].filter(Boolean).join(' · ') || '-'}
+                      </div>
+                    </td>
+                    <td className="py-3 px-3.5">
+                      <div className="text-stone-800 font-medium">{c.country || '-'}</div>
+                      <div className="text-stone-500 mt-0.5 truncate max-w-[220px]">
+                        {c.productInterest || '-'}
+                      </div>
+                    </td>
+                    <td className="py-3 px-3.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 font-medium">
+                          {c.stage}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded border font-bold ${getTierBadgeStyle(
+                            c.tier
+                          )}`}
+                        >
+                          {c.tier} · {c.score}分
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-3 px-3.5 whitespace-nowrap">
+                      <span
+                        className={`font-mono ${
+                          fStatus === 'overdue'
+                            ? 'text-rose-700 font-semibold'
+                            : fStatus === 'today'
+                            ? 'text-amber-700 font-semibold'
+                            : 'text-stone-600'
+                        }`}
+                      >
+                        {c.nextFollowup || '-'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3.5 text-stone-600 whitespace-nowrap">{c.ownerName}</td>
+                    <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onOpenDrawer(c)}
+                          className="px-2 py-1 rounded-lg bg-stone-800 text-white hover:bg-stone-900 font-medium"
+                        >
+                          跟进
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onWhatsApp(c)}
+                          className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100"
+                          title="发起 WhatsApp"
+                        >
+                          WA
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onEditCustomer(c)}
+                          className="p-1 rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-100"
+                          title="编辑档案"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onTransfer(c)}
+                          className="p-1 rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-100"
+                          title="转移归属"
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteCustomer(c)}
+                          className="p-1 rounded-lg border border-stone-200 text-rose-600 hover:bg-rose-50"
+                          title="删除客户"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// 视图 3：Excel 导入与导出中心
+// ============================================================================
+
+function ExcelCenterView({ customers = [], currentProfile, xlsxReady, onImportRows, showToast }) {
+  const fileInputRef = useRef(null);
+
+  const handleExport = () => {
+    const headers = [
+      '客户编号',
+      '公司名称',
+      '联系人',
+      '职位',
+      '电话/WhatsApp',
+      '邮箱',
+      '国家/地区',
+      '意向产品',
+      '预估采购数量',
+      '客户来源',
+      '跟进阶段',
+      '客户评分',
+      '评级',
+      '下次跟进日期',
+      '归属业务员',
+    ];
+    const rows = (customers || []).map((c) => [
+      c.customerCode || '',
+      c.companyName || '',
+      c.contactName || '',
+      c.jobTitle || '',
+      c.phone || '',
+      c.email || '',
+      c.country || '',
+      c.productInterest || '',
+      c.estimatedQuantity || '',
+      c.source || '',
+      c.stage || '',
+      c.score ?? '',
+      c.tier || '',
+      c.nextFollowup || '',
+      c.ownerName || '',
+    ]);
+
+    if (xlsxReady && window.XLSX) {
+      const wb = window.XLSX.utils.book_new();
+      const ws = window.XLSX.utils.aoa_to_sheet([headers, ...rows]);
+      window.XLSX.utils.book_append_sheet(wb, ws, '客户档案');
+      window.XLSX.writeFile(wb, `GlobalTradeCRM_客户导出_${getTodayStr()}.xlsx`);
+      showToast(`已导出 ${rows.length} 条客户数据（XLSX）`);
+      return;
+    }
+
+    const csvContent =
+      '\ufeff' +
+      [headers, ...rows]
+        .map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+        .join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `GlobalTradeCRM_客户导出_${getTodayStr()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`已导出 ${rows.length} 条客户数据（CSV）`);
+  };
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      if (xlsxReady && window.XLSX) {
+        const buffer = await file.arrayBuffer();
+        const wb = window.XLSX.read(buffer, { type: 'array' });
+        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        const jsonRows = window.XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+        onImportRows(jsonRows);
+      } else {
+        const text = await file.text();
+        const lines = text.split(/\r?\n/).filter((l) => l.trim());
+        if (lines.length < 2) {
+          showToast('表格内容为空或缺少数据行', 'warning');
+          return;
+        }
+        const splitCsvLine = (line) => {
+          const result = [];
+          let current = '';
+          let inQuotes = false;
+          for (let i = 0; i < line.length; i++) {
+            const ch = line[i];
+            if (ch === '"') {
+              if (inQuotes && line[i + 1] === '"') {
+                current += '"';
+                i++;
+              } else {
+                inQuotes = !inQuotes;
+              }
+            } else if (ch === ',' && !inQuotes) {
+              result.push(current.trim());
+              current = '';
+            } else {
+              current += ch;
+            }
+          }
+          result.push(current.trim());
+          return result;
+        };
+        const headers = splitCsvLine(lines[0]);
+        const parsedRows = lines.slice(1).map((line) => {
+          const cols = splitCsvLine(line);
+          const obj = {};
+          headers.forEach((h, idx) => {
+            obj[h] = cols[idx] ?? '';
+          });
+          return obj;
+        });
+        onImportRows(parsedRows);
+      }
+    } catch (err) {
+      console.error('导入表格失败：', err);
+      showToast('表格解析失败，请检查文件格式', 'error');
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-stone-200/90 p-5 space-y-4">
+      <div>
+        <h2 className="text-base font-bold text-stone-900">Excel 导入与导出</h2>
+        <p className="text-xs text-stone-500 mt-0.5">
+          当前账号（{currentProfile?.name || '当前用户'}）可见客户共 {customers.length} 条，支持批量导入或导出备份。
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 pt-1">
+        <button
+          type="button"
+          onClick={handleExport}
+          className="px-4 py-2 rounded-xl text-xs font-semibold bg-stone-800 hover:bg-stone-900 text-white cursor-pointer"
+        >
+          导出当前客户表格
+        </button>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          onChange={handleFileChange}
+          className="hidden"
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="px-4 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 cursor-pointer"
+        >
+          导入 Excel / CSV 表格
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 视图 4：成员与归属审批中心
+// ============================================================================
+
+function PermissionsCenterView({
+  isAdmin,
+  currentProfile,
+  teamMembers,
+  customers,
+  transferRequests,
+  onApprove,
+  onReject,
+  onSwitchUser,
+  onOpenRegister,
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-2xl border border-stone-200/90 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold text-stone-900">成员权限与客户归属审批</h2>
+          <p className="text-xs text-stone-500 mt-0.5">
+            当前登录：{currentProfile?.name}（{getRoleLabel(currentProfile?.role)}）
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenRegister}
+          className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-800 hover:bg-stone-900 text-white"
+        >
+          账号切换 / 成员与模板管理
+        </button>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-stone-200/90 p-4 space-y-3">
+        <h3 className="text-sm font-bold text-stone-900">团队成员列表</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {teamMembers.map((member) => {
+            const count = customers.filter((c) => c.ownerId === member.id).length;
+            const active = member.id === currentProfile?.id;
+            return (
+              <div
+                key={member.id}
+                className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                  active ? 'border-stone-800 bg-stone-50' : 'border-stone-200/80 bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-stone-900">{member.name}</span>
+                  <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 font-medium">
+                    {getRoleLabel(member.role)}
+                  </span>
+                </div>
+                <div className="text-stone-500">名下客户：{count} 位</div>
+                {member.region && <div className="text-stone-500">负责区域：{member.region}</div>}
+                <button
+                  type="button"
+                  onClick={() => onSwitchUser(member.id)}
+                  disabled={active}
+                  className="w-full py-1.5 rounded-lg border border-stone-200 font-medium text-stone-700 hover:bg-stone-100 disabled:opacity-45"
+                >
+                  {active ? '当前账号' : '切换至此账号'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-stone-200/90 p-4 space-y-3">
+        <h3 className="text-sm font-bold text-stone-900">客户归属转移审批记录</h3>
+        {transferRequests.length === 0 ? (
+          <div className="py-8 text-center text-xs text-stone-400">暂无归属转移申请</div>
+        ) : (
+          <div className="space-y-2">
+            {transferRequests.map((req) => (
+              <div
+                key={req.id}
+                className="p-3 rounded-xl border border-stone-200/80 bg-stone-50/50 flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div>
+                  <div className="font-semibold text-stone-900">
+                    {req.customerName}：{req.fromOwnerName} → {req.toOwnerName}
+                  </div>
+                  <div className="text-stone-500 mt-0.5">
+                    申请日期：{req.createdAt}
+                    {req.reason ? ` · 原因：${req.reason}` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {req.status === 'PENDING' && isAdmin ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onApprove(req.id)}
+                        className="px-3 py-1 rounded-lg bg-stone-800 text-white font-semibold hover:bg-stone-900"
+                      >
+                        批准
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onReject(req.id)}
+                        className="px-3 py-1 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-100"
+                      >
+                        驳回
+                      </button>
+                    </>
+                  ) : (
+                    <span
+                      className={`px-2.5 py-1 rounded-lg font-semibold ${
+                        req.status === 'APPROVED'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : req.status === 'REJECTED'
+                          ? 'bg-rose-50 text-rose-700'
+                          : 'bg-amber-50 text-amber-800'
+                      }`}
+                    >
+                      {req.status === 'APPROVED'
+                        ? '已批准'
+                        : req.status === 'REJECTED'
+                        ? '已驳回'
+                        : '待管理员审批'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 弹窗与抽屉组件：录入/编辑客户、跟进抽屉、归属转移、账号与模板设置、规则配置
+// ============================================================================
+
+function CustomerFormModal({
+  customer,
+  currentProfile,
+  scoringDimensions,
+  codeRules,
+  customFieldsConfig,
+  existingCustomers,
+  usedCodesHistory,
+  zIndexClass = 'z-50',
+  onClose,
+  onSave,
+}) {
+  const isEditing = Boolean(customer);
+  const [formState, setFormState] = useState(() => {
+    if (customer) {
+      return {
+        companyName: customer.companyName || '',
+        contactName: customer.contactName || '',
+        jobTitle: customer.jobTitle || '',
+        phone: customer.phone || '',
+        email: customer.email || '',
+        country: customer.country || '',
+        productInterest: customer.productInterest || '',
+        estimatedQuantity: customer.estimatedQuantity || '',
+        source: customer.source || SOURCES[0],
+        stage: customer.stage || STAGES[0].id,
+        nextFollowup: customer.nextFollowup || getOffsetDateStr(2),
+        notes: customer.notes || '',
+        customValues: customer.customValues || {},
+        scoringSelections:
+          customer.scoringSelections && Object.keys(customer.scoringSelections).length > 0
+            ? customer.scoringSelections
+            : getDefaultSelectionsForDimensions(scoringDimensions),
+      };
+    }
+    return {
+      companyName: '',
+      contactName: '',
+      jobTitle: '',
+      phone: '',
+      email: '',
+      country: '',
+      productInterest: '',
+      estimatedQuantity: '',
+      source: SOURCES[0],
+      stage: STAGES[0].id,
+      nextFollowup: getOffsetDateStr(2),
+      notes: '',
+      customValues: {},
+      scoringSelections: getDefaultSelectionsForDimensions(scoringDimensions),
+    };
+  });
+
+  const codePreview = useMemo(() => {
+    if (isEditing) return customer?.customerCode || '-';
+    const allocatedSet = getAllAllocatedCodes(existingCustomers, usedCodesHistory);
+    const resolved = resolveCountryRule(formState.country, codeRules);
+    return findNextAvailableCode(resolved.code, resolved.nextSeq, codeRules.digits, allocatedSet).code;
+  }, [isEditing, customer, formState.country, codeRules, existingCustomers, usedCodesHistory]);
+
+  const liveScore = useMemo(
+    () => computeScoreFromSelections(formState.scoringSelections, scoringDimensions),
+    [formState.scoringSelections, scoringDimensions]
+  );
+  const liveTier = calculateTierFromScore(liveScore);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!formState.companyName.trim() && !formState.contactName.trim()) {
+      return;
+    }
+    onSave(formState);
+  };
+
+  const orderedFieldIds = customFieldsConfig?.fieldOrder || DEFAULT_FORM_FIELD_ORDER;
+  const customFieldDefs = customFieldsConfig?.customFields || [];
+
+  const renderFieldById = (fieldId) => {
+    const customDef = customFieldDefs.find((f) => f.id === fieldId);
+    if (customDef) {
+      return (
+        <div key={customDef.id}>
+          <label className="block font-medium text-stone-700 mb-1">{customDef.label}</label>
+          <input
+            type="text"
+            value={formState.customValues?.[customDef.id] || ''}
+            onChange={(e) =>
+              setFormState((prev) => ({
+                ...prev,
+                customValues: { ...(prev.customValues || {}), [customDef.id]: e.target.value },
+              }))
+            }
+            placeholder={customDef.placeholder || ''}
+            className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+          />
+        </div>
+      );
+    }
+
+    switch (fieldId) {
+      case 'customerCode':
+        return (
+          <div key="customerCode">
+            <label className="block font-medium text-stone-700 mb-1">客户编号（自动生成）</label>
+            <input
+              type="text"
+              readOnly
+              value={codePreview}
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-stone-100 text-stone-700 font-mono font-semibold"
+            />
+          </div>
+        );
+      case 'companyName':
+        return (
+          <div key="companyName">
+            <label className="block font-medium text-stone-700 mb-1">客户公司名称 *</label>
+            <input
+              type="text"
+              required
+              value={formState.companyName}
+              onChange={(e) => setFormState((prev) => ({ ...prev, companyName: e.target.value }))}
+              placeholder="例如：Global Steel Co."
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+        );
+      case 'contactName':
+        return (
+          <div key="contactName">
+            <label className="block font-medium text-stone-700 mb-1">联系人姓名</label>
+            <input
+              type="text"
+              value={formState.contactName}
+              onChange={(e) => setFormState((prev) => ({ ...prev, contactName: e.target.value }))}
+              placeholder="例如：David Miller"
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+        );
+      case 'jobTitle':
+        return (
+          <div key="jobTitle">
+            <label className="block font-medium text-stone-700 mb-1">职位</label>
+            <input
+              type="text"
+              value={formState.jobTitle}
+              onChange={(e) => setFormState((prev) => ({ ...prev, jobTitle: e.target.value }))}
+              placeholder="例如：Procurement Director"
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+        );
+      case 'phone':
+        return (
+          <div key="phone">
+            <label className="block font-medium text-stone-700 mb-1">WhatsApp / 电话</label>
+            <input
+              type="text"
+              value={formState.phone}
+              onChange={(e) => setFormState((prev) => ({ ...prev, phone: e.target.value }))}
+              placeholder="含国家区号，如 +84903118892"
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+        );
+      case 'email':
+        return (
+          <div key="email">
+            <label className="block font-medium text-stone-700 mb-1">电子邮箱</label>
+            <input
+              type="text"
+              value={formState.email}
+              onChange={(e) => setFormState((prev) => ({ ...prev, email: e.target.value }))}
+              placeholder="name@company.com"
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+        );
+      case 'country':
+        return (
+          <div key="country">
+            <label className="block font-medium text-stone-700 mb-1">国家 / 地区</label>
+            <input
+              type="text"
+              list="world-countries-datalist"
+              value={formState.country}
+              onChange={(e) => setFormState((prev) => ({ ...prev, country: e.target.value }))}
+              placeholder="输入或选择国家，如 越南 / 沙特阿拉伯"
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            />
+            <datalist id="world-countries-datalist">
+              {WORLD_COUNTRY_ENTRIES.map((entry) => (
+                <option key={entry.code} value={entry.name} />
+              ))}
+            </datalist>
+          </div>
+        );
+      case 'productInterest':
+        return (
+          <div key="productInterest">
+            <label className="block font-medium text-stone-700 mb-1">意向产品</label>
+            <input
+              type="text"
+              value={formState.productInterest}
+              onChange={(e) => setFormState((prev) => ({ ...prev, productInterest: e.target.value }))}
+              placeholder="例如：全自动冷弯成型生产线"
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+        );
+      case 'estimatedQuantity':
+        return (
+          <div key="estimatedQuantity">
+            <label className="block font-medium text-stone-700 mb-1">预估采购数量</label>
+            <input
+              type="text"
+              value={formState.estimatedQuantity}
+              onChange={(e) => setFormState((prev) => ({ ...prev, estimatedQuantity: e.target.value }))}
+              placeholder="例如：2套整线"
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+        );
+      case 'source':
+        return (
+          <div key="source">
+            <label className="block font-medium text-stone-700 mb-1">客户来源</label>
+            <select
+              value={formState.source}
+              onChange={(e) => setFormState((prev) => ({ ...prev, source: e.target.value }))}
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            >
+              {SOURCES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+        );
+      case 'stage':
+        return (
+          <div key="stage">
+            <label className="block font-medium text-stone-700 mb-1">跟进阶段</label>
+            <select
+              value={formState.stage}
+              onChange={(e) => setFormState((prev) => ({ ...prev, stage: e.target.value }))}
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            >
+              {STAGES.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        );
+      case 'nextFollowup':
+        return (
+          <div key="nextFollowup">
+            <label className="block font-medium text-stone-700 mb-1">下次跟进日期</label>
+            <input
+              type="date"
+              value={formState.nextFollowup}
+              onChange={(e) => setFormState((prev) => ({ ...prev, nextFollowup: e.target.value }))}
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+        );
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div
+      className={`fixed inset-0 ${zIndexClass} bg-stone-900/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto`}
+    >
+      <div
+        className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain my-auto"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-stone-100 flex items-center justify-between sticky top-0 bg-white z-10">
+          <div>
+            <h3 className="text-base font-bold text-stone-900">
+              {isEditing ? '编辑客户档案' : '录入新客户'}
+            </h3>
+            <p className="text-xs text-stone-400">
+              归属人：{customer?.ownerName || currentProfile?.name || '当前账号'}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 text-stone-400 hover:text-stone-700">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {orderedFieldIds.map((id) => renderFieldById(id))}
+          </div>
+
+          <div className="p-4 rounded-xl border border-stone-200/90 bg-stone-50/60 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-stone-800">客户意向评分</span>
+              <span className={`px-2.5 py-0.5 rounded border font-bold ${getTierBadgeStyle(liveTier)}`}>
+                {liveTier} 级 · {liveScore} 分
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {(scoringDimensions || []).map((dim) => (
+                <div key={dim.id}>
+                  <label className="block font-medium text-stone-600 mb-1">{dim.title}</label>
+                  <select
+                    value={formState.scoringSelections?.[dim.id] || ''}
+                    onChange={(e) =>
+                      setFormState((prev) => ({
+                        ...prev,
+                        scoringSelections: {
+                          ...(prev.scoringSelections || {}),
+                          [dim.id]: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full px-2.5 py-1.5 border border-stone-200 rounded-lg bg-white"
+                  >
+                    {(dim.options || []).map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label} ({opt.points}分)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-medium text-stone-700 mb-1">客户背景与跟进备注</label>
+            <textarea
+              rows={3}
+              value={formState.notes}
+              onChange={(e) => setFormState((prev) => ({ ...prev, notes: e.target.value }))}
+              placeholder="记录客户背景、关键需求、报价要点或重点标记..."
+              className="w-full p-3 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-stone-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl text-stone-600 hover:bg-stone-100 font-medium"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-900 text-white font-semibold"
+            >
+              {isEditing ? '保存修改' : '保存客户档案'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function CustomerDetailDrawer({
+  customer,
+  followupMethods,
+  onAddFollowupMethod,
+  onClose,
+  onEdit,
+  onDelete,
+  onWhatsApp,
+  onTransfer,
+  onAddFollowup,
+}) {
+  const [followupDateTime, setFollowupDateTime] = useState(getCurrentDateTimeLocalStr());
+  const [method, setMethod] = useState(followupMethods?.[0] || FOLLOWUP_METHODS[0]);
+  const [stageAfter, setStageAfter] = useState(customer?.stage || STAGES[0].id);
+  const [summary, setSummary] = useState('');
+  const [nextDate, setNextDate] = useState(customer?.nextFollowup || getOffsetDateStr(2));
+  const [isAddingMethod, setIsAddingMethod] = useState(false);
+  const [customMethodInput, setCustomMethodInput] = useState('');
+
+  useEffect(() => {
+    setStageAfter(customer?.stage || STAGES[0].id);
+    setNextDate(customer?.nextFollowup || getOffsetDateStr(2));
+  }, [customer]);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!summary.trim()) return;
+    onAddFollowup(customer.id, {
+      followupDateTime,
+      method,
+      stageAfter,
+      summary,
+      nextDate,
+    });
+    setSummary('');
+    setFollowupDateTime(getCurrentDateTimeLocalStr());
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-stone-900/40 flex justify-end">
+      <div className="bg-white w-full max-w-xl h-dvh sm:h-full shadow-2xl border-l border-stone-200 flex flex-col overflow-hidden">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-stone-100 flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              {customer.customerCode && (
+                <span className="font-mono text-xs px-2 py-0.5 rounded bg-stone-100 text-stone-700">
+                  {customer.customerCode}
+                </span>
+              )}
+              <h3 className="text-base font-bold text-stone-900 truncate">
+                {customer.companyName || customer.contactName || '未命名客户'}
+              </h3>
+            </div>
+            <p className="text-xs text-stone-400 mt-0.5 truncate">
+              {[customer.contactName, customer.country, `归属：${customer.ownerName}`]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 text-stone-400 hover:text-stone-700 rounded-lg border border-stone-200"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div
+          className="p-4 sm:p-6 overflow-y-auto overscroll-contain space-y-5 flex-1 text-xs"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onWhatsApp(customer)}
+              className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 font-medium"
+            >
+              WhatsApp 联系
+            </button>
+            <button
+              type="button"
+              onClick={() => onEdit(customer)}
+              className="px-3 py-1.5 rounded-xl border border-stone-200 text-stone-700 hover:bg-stone-100 font-medium flex items-center gap-1"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>编辑档案</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onTransfer(customer)}
+              className="px-3 py-1.5 rounded-xl border border-stone-200 text-stone-700 hover:bg-stone-100 font-medium flex items-center gap-1"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+              <span>转移归属</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(customer)}
+              className="px-3 py-1.5 rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 font-medium flex items-center gap-1"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>删除</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-stone-50/60 border border-stone-200/80">
+            <div>
+              <span className="text-stone-400">联系人：</span>
+              <span className="text-stone-800 font-medium">
+                {[customer.contactName, customer.jobTitle].filter(Boolean).join(' · ') || '-'}
+              </span>
+            </div>
+            <div>
+              <span className="text-stone-400">评级分数：</span>
+              <span className="font-bold text-stone-800">
+                {customer.tier} 级（{customer.score} 分）
+              </span>
+            </div>
+            <div>
+              <span className="text-stone-400">电话/WA：</span>
+              <span className="text-stone-800">{customer.phone || '-'}</span>
+            </div>
+            <div>
+              <span className="text-stone-400">邮箱：</span>
+              <span className="text-stone-800">{customer.email || '-'}</span>
+            </div>
+            <div>
+              <span className="text-stone-400">意向产品：</span>
+              <span className="text-stone-800">{customer.productInterest || '-'}</span>
+            </div>
+            <div>
+              <span className="text-stone-400">下次跟进：</span>
+              <span className="font-mono text-stone-800">{customer.nextFollowup || '-'}</span>
+            </div>
+            {customer.notes && (
+              <div className="sm:col-span-2 pt-2 border-t border-stone-200/70 text-stone-700 leading-relaxed">
+                <span className="text-stone-400">备注：</span>
+                {customer.notes}
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={handleSubmit}
+            className="p-4 rounded-xl border border-stone-200/90 bg-white space-y-3"
+          >
+            <div className="font-bold text-stone-900 flex items-center gap-1.5">
+              <MessageSquare className="w-4 h-4 text-stone-600" />
+              <span>新增跟进记录</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-stone-500 mb-1">跟进时间</label>
+                <input
+                  type="datetime-local"
+                  value={followupDateTime}
+                  onChange={(e) => setFollowupDateTime(e.target.value)}
+                  className="w-full h-9 px-2.5 border border-stone-200 rounded-lg bg-stone-50/70"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-stone-500">跟进方式</label>
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingMethod((v) => !v)}
+                    className="text-[11px] text-stone-700 hover:underline font-medium"
+                  >
+                    {isAddingMethod ? '取消' : '+ 添加方式'}
+                  </button>
+                </div>
+                {isAddingMethod ? (
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={customMethodInput}
+                      onChange={(e) => setCustomMethodInput(e.target.value)}
+                      placeholder="如 Zalo / Telegram"
+                      className="flex-1 h-9 px-2.5 border border-stone-200 rounded-lg bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const added = onAddFollowupMethod(customMethodInput);
+                        if (added) {
+                          setMethod(added);
+                          setCustomMethodInput('');
+                          setIsAddingMethod(false);
+                        }
+                      }}
+                      className="px-2.5 h-9 rounded-lg bg-stone-800 text-white font-semibold"
+                    >
+                      确定
+                    </button>
+                  </div>
+                ) : (
+                  <select
+                    value={method}
+                    onChange={(e) => setMethod(e.target.value)}
+                    className="w-full h-9 px-2.5 border border-stone-200 rounded-lg bg-stone-50/70"
+                  >
+                    {(followupMethods || FOLLOWUP_METHODS).map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-stone-500 mb-1">更新后阶段</label>
+                <select
+                  value={stageAfter}
+                  onChange={(e) => setStageAfter(e.target.value)}
+                  className="w-full h-9 px-2.5 border border-stone-200 rounded-lg bg-stone-50/70"
+                >
+                  {STAGES.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-stone-500 mb-1">下次跟进日期</label>
+                <input
+                  type="date"
+                  value={nextDate}
+                  onChange={(e) => setNextDate(e.target.value)}
+                  className="w-full h-9 px-2.5 border border-stone-200 rounded-lg bg-stone-50/70"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-stone-500 mb-1">沟通内容摘要 *</label>
+              <textarea
+                rows={3}
+                required
+                value={summary}
+                onChange={(e) => setSummary(e.target.value)}
+                placeholder="填写本次沟通要点、客户反馈与下一步计划..."
+                className="w-full p-2.5 border border-stone-200 rounded-lg bg-stone-50/70 focus:bg-white"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                className="px-4 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white font-semibold"
+              >
+                保存跟进记录
+              </button>
+            </div>
+          </form>
+
+          <div className="space-y-2.5">
+            <h4 className="font-bold text-stone-900">
+              历史跟进记录（{(customer.followups || []).length}）
+            </h4>
+            {(customer.followups || []).length === 0 ? (
+              <div className="py-6 text-center text-stone-400">暂无跟进记录</div>
+            ) : (
+              (customer.followups || []).map((item) => (
+                <div
+                  key={item.id}
+                  className="p-3.5 rounded-xl border border-stone-200/80 bg-stone-50/50 space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-stone-800">{item.method}</span>
+                      {item.stageAfter && (
+                        <span className="px-1.5 py-0.5 rounded bg-stone-200/70 text-stone-700">
+                          {item.stageAfter}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono">{item.date}</span>
+                  </div>
+                  <p className="text-stone-700 leading-relaxed">{item.summary}</p>
+                  {item.nextDate && (
+                    <div className="text-[11px] text-stone-500 flex items-center gap-1">
+                      <Calendar className="w-3 h-3" />
+                      <span>下次跟进：{item.nextDate}</span>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TransferCustomerModal({ customer, teamMembers, isAdmin, onClose, onSubmit }) {
+  const candidates = teamMembers.filter((m) => m.id !== customer.ownerId);
+  const [targetId, setTargetId] = useState(candidates[0]?.id || '');
+  const [reason, setReason] = useState('');
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!targetId) return;
+    onSubmit(customer, targetId, reason);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] bg-stone-900/50 flex items-center justify-center p-4">
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-md p-5 space-y-4 text-xs"
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-stone-900">
+            {isAdmin ? '调整客户归属' : '申请转移客户归属'}
+          </h3>
+          <button type="button" onClick={onClose} className="p-1 text-stone-400 hover:text-stone-700">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="text-stone-600">
+          客户：<span className="font-semibold text-stone-900">{customer.companyName || customer.contactName}</span>
+          <span className="text-stone-400">（当前归属：{customer.ownerName}）</span>
+        </div>
+
+        <div>
+          <label className="block font-medium text-stone-700 mb-1">目标业务员</label>
+          <select
+            value={targetId}
+            onChange={(e) => setTargetId(e.target.value)}
+            className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+          >
+            {candidates.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}（{getRoleLabel(m.role)}）
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {!isAdmin && (
+          <div>
+            <label className="block font-medium text-stone-700 mb-1">转移原因</label>
+            <textarea
+              rows={2}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="简述交接或协作原因..."
+              className="w-full p-2.5 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3.5 py-1.5 rounded-xl text-stone-600 hover:bg-stone-100 font-medium"
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            className="px-4 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white font-semibold"
+          >
+            {isAdmin ? '确认调整' : '提交审批申请'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function SwitchOrRegisterAccountModal({
+  teamMembers,
+  currentUserId,
+  currentProfile,
+  customFieldsConfig,
+  onUpdateCustomFieldsConfig,
+  onClose,
+  onSelectAccount,
+  onUpdatePassword,
+  onUpdateRegion,
+  onAddSalesperson,
+  onDeleteSalesperson,
+}) {
+  const isAdmin = currentProfile?.role === 'ADMIN';
+  const [newName, setNewName] = useState('');
+  const [newRegion, setNewRegion] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [passwordDrafts, setPasswordDrafts] = useState(() => {
+    const map = {};
+    (teamMembers || []).forEach((m) => {
+      map[m.id] = m.password || '';
+    });
+    return map;
+  });
+  const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [newFieldPlaceholder, setNewFieldPlaceholder] = useState('');
+
+  const handleCreateMember = (e) => {
+    e.preventDefault();
+    if (!isAdmin || !newName.trim()) return;
+    onAddSalesperson({ name: newName, region: newRegion, password: newPassword });
+    setNewName('');
+    setNewRegion('');
+    setNewPassword('');
+  };
+
+  const customFields = customFieldsConfig?.customFields || [];
+
+  const handleAddCustomField = (e) => {
+    e.preventDefault();
+    if (!isAdmin || !newFieldLabel.trim()) return;
+    const id = `cf_${Date.now()}`;
+    const nextConfig = {
+      ...(customFieldsConfig || DEFAULT_CUSTOM_FIELDS_CONFIG),
+      fieldOrder: [
+        ...(customFieldsConfig?.fieldOrder || DEFAULT_FORM_FIELD_ORDER),
+        id,
+      ],
+      customFields: [
+        ...customFields,
+        {
+          id,
+          label: newFieldLabel.trim(),
+          placeholder: newFieldPlaceholder.trim(),
+        },
+      ],
+    };
+    onUpdateCustomFieldsConfig(nextConfig);
+    setNewFieldLabel('');
+    setNewFieldPlaceholder('');
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div
+        className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain my-auto p-4 sm:p-6 space-y-5 text-xs"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
+        <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+          <div>
+            <h3 className="text-base font-bold text-stone-900">账号切换 · 成员管理 · 录入模板</h3>
+            <p className="text-stone-500 mt-0.5">
+              当前账号：{currentProfile?.name}（{getRoleLabel(currentProfile?.role)}）
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 text-stone-400 hover:text-stone-700">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-2">
+          <div className="font-bold text-stone-800">切换当前账号</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {teamMembers.map((m) => {
+              const isCurrent = m.id === currentUserId;
+              return (
+                <div
+                  key={m.id}
+                  className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                    isCurrent ? 'border-stone-800 bg-stone-50' : 'border-stone-200/80'
+                  }`}
+                >
+                  <div>
+                    <div className="font-bold text-stone-900">{m.name}</div>
+                    <div className="text-stone-500">
+                      {getRoleLabel(m.role)}
+                      {m.region ? ` · ${m.region}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isCurrent}
+                    onClick={() => onSelectAccount(m.id)}
+                    className="px-3 py-1.5 rounded-lg bg-stone-800 text-white font-semibold hover:bg-stone-900 disabled:opacity-40"
+                  >
+                    {isCurrent ? '当前' : '切换'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {isAdmin ? (
+          <>
+            <div className="p-4 rounded-xl border border-stone-200/90 bg-stone-50/60 space-y-3">
+              <div className="font-bold text-stone-800">新增业务员账号</div>
+              <form onSubmit={handleCreateMember} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <input
+                  type="text"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="成员姓名"
+                  className="px-3 py-2 border border-stone-200 rounded-xl bg-white"
+                />
+                <input
+                  type="text"
+                  value={newRegion}
+                  onChange={(e) => setNewRegion(e.target.value)}
+                  placeholder="负责区域（可选）"
+                  className="px-3 py-2 border border-stone-200 rounded-xl bg-white"
+                />
+                <input
+                  type="text"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="登录密码（留空免密）"
+                  className="px-3 py-2 border border-stone-200 rounded-xl bg-white"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-2 rounded-xl bg-stone-800 text-white font-semibold hover:bg-stone-900"
+                >
+                  添加业务员
+                </button>
+              </form>
+
+              <div className="space-y-1.5 pt-2">
+                {teamMembers.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-t border-stone-200/60"
+                  >
+                    <div className="font-medium text-stone-800">
+                      {m.name}（{getRoleLabel(m.role)}）
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={m.region || ''}
+                        onChange={(e) => onUpdateRegion(m.id, e.target.value)}
+                        placeholder="区域"
+                        className="w-24 px-2 py-1 border border-stone-200 rounded-lg bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={passwordDrafts[m.id] ?? m.password ?? ''}
+                        onChange={(e) =>
+                          setPasswordDrafts((prev) => ({ ...prev, [m.id]: e.target.value }))
+                        }
+                        placeholder="密码"
+                        className="w-24 px-2 py-1 border border-stone-200 rounded-lg bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => onUpdatePassword(m.id, passwordDrafts[m.id] ?? '')}
+                        className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-100"
+                      >
+                        存密码
+                      </button>
+                      {m.role !== 'ADMIN' && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSalesperson(m.id)}
+                          className="px-2 py-1 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50"
+                        >
+                          移除
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl border border-stone-200/90 bg-stone-50/60 space-y-3">
+              <div className="font-bold text-stone-800">录入新客户自定义字段（仅管理员可修改）</div>
+              <form onSubmit={handleAddCustomField} className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={newFieldLabel}
+                  onChange={(e) => setNewFieldLabel(e.target.value)}
+                  placeholder="新字段名称，如：工厂面积"
+                  className="flex-1 px-3 py-2 border border-stone-200 rounded-xl bg-white"
+                />
+                <input
+                  type="text"
+                  value={newFieldPlaceholder}
+                  onChange={(e) => setNewFieldPlaceholder(e.target.value)}
+                  placeholder="输入提示（可选）"
+                  className="flex-1 px-3 py-2 border border-stone-200 rounded-xl bg-white"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-stone-800 text-white font-semibold hover:bg-stone-900"
+                >
+                  + 添加字段
+                </button>
+              </form>
+              {customFields.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {customFields.map((cf) => (
+                    <span
+                      key={cf.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-stone-200 text-stone-700"
+                    >
+                      <span>{cf.label}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateCustomFieldsConfig({
+                            ...customFieldsConfig,
+                            fieldOrder: (customFieldsConfig.fieldOrder || []).filter((id) => id !== cf.id),
+                            customFields: customFields.filter((item) => item.id !== cf.id),
+                          })
+                        }
+                        className="text-stone-400 hover:text-rose-600"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="p-4 rounded-xl border border-stone-200 bg-stone-50 text-stone-600 flex items-center gap-2">
+            <Lock className="w-4 h-4 text-stone-500 shrink-0" />
+            <span>
+              当前为业务员视角：仅支持切换账号；新增成员、修改密码及自定义录入模板由管理员统一维护。
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ScoringConfigModal({ dimensions, onClose, onSave, onReset }) {
+  const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(dimensions || [])));
+
+  const handlePointChange = (dimIdx, optIdx, val) => {
+    const num = Math.max(0, Number(val) || 0);
+    setDraft((prev) =>
+      prev.map((d, i) => {
+        if (i !== dimIdx) return d;
+        return {
+          ...d,
+          options: (d.options || []).map((o, j) => (j === optIdx ? { ...o, points: num } : o)),
+        };
+      })
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div
+        className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain my-auto p-4 sm:p-6 space-y-4 text-xs"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
+        <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+          <div>
+            <h3 className="text-base font-bold text-stone-900">客户意向评分规则设置</h3>
+            <p className="text-stone-500 mt-0.5">
+              评级标准：S级 ≥90分 · A级 75–89分 · B级 50–74分 · C级 &lt;50分
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 text-stone-400 hover:text-stone-700">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          {draft.map((dim, dIdx) => (
+            <div key={dim.id} className="p-3.5 rounded-xl border border-stone-200/80 bg-stone-50/50 space-y-2">
+              <div className="font-bold text-stone-800">{dim.title}</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(dim.options || []).map((opt, oIdx) => (
+                  <div key={opt.id} className="flex items-center justify-between gap-2 bg-white p-2 rounded-lg border border-stone-200/70">
+                    <span className="text-stone-700 truncate">{opt.label}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={opt.points}
+                      onChange={(e) => handlePointChange(dIdx, oIdx, e.target.value)}
+                      className="w-16 px-2 py-1 border border-stone-200 rounded text-right font-mono"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between pt-2 border-t border-stone-100">
+          <button
+            type="button"
+            onClick={onReset}
+            className="px-3 py-1.5 rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-100"
+          >
+            恢复默认规则
+          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-1.5 rounded-xl text-stone-600 hover:bg-stone-100"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={() => onSave(draft)}
+              className="px-4 py-1.5 rounded-xl bg-stone-800 text-white font-semibold hover:bg-stone-900"
+            >
+              保存评分规则
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CodeRulesModal({
+  isAdmin,
+  codeRules,
+  customers,
+  usedCodesHistory,
+  onClose,
+  onSave,
+}) {
+  const [digits, setDigits] = useState(codeRules?.digits || 4);
+  const [defaultCode, setDefaultCode] = useState(codeRules?.defaultCode || 'GL');
+  const [countryFilter, setCountryFilter] = useState('');
+
+  const allocatedCount = useMemo(
+    () => getAllAllocatedCodes(customers, usedCodesHistory).size,
+    [customers, usedCodesHistory]
+  );
+
+  const filteredCountries = useMemo(() => {
+    const q = countryFilter.trim().toLowerCase();
+    const list = codeRules?.countries || [];
+    if (!q) return list.slice(0, 40);
+    return list.filter(
+      (item) =>
+        String(item.country || '').toLowerCase().includes(q) ||
+        String(item.code || '').toLowerCase().includes(q)
+    );
+  }, [codeRules, countryFilter]);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div
+        className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain my-auto p-4 sm:p-6 space-y-4 text-xs"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
+        <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+          <div>
+            <h3 className="text-base font-bold text-stone-900">国家 / 地区客户编号规则</h3>
+            <p className="text-stone-500 mt-0.5">
+              已分配永久编号：{allocatedCount} 个（编号顺延，删除客户后不会回收复用）
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 text-stone-400 hover:text-stone-700">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block font-medium text-stone-700 mb-1">流水号位数</label>
+            <input
+              type="number"
+              min={2}
+              max={8}
+              disabled={!isAdmin}
+              value={digits}
+              onChange={(e) => setDigits(Math.max(2, Math.min(8, Number(e.target.value) || 4)))}
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white disabled:bg-stone-100"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-stone-700 mb-1">未匹配国家默认前缀</label>
+            <input
+              type="text"
+              disabled={!isAdmin}
+              value={defaultCode}
+              onChange={(e) => setDefaultCode(sanitizeCountryCode(e.target.value, 'GL'))}
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white disabled:bg-stone-100 font-mono"
+            />
+          </div>
+        </div>
+
+        <div>
+          <input
+            type="text"
+            value={countryFilter}
+            onChange={(e) => setCountryFilter(e.target.value)}
+            placeholder="搜索国家或代码（如 越南、VN、沙特、SA）..."
+            className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-stone-50/70"
+          />
+        </div>
+
+        <div className="max-h-56 overflow-y-auto border border-stone-200/80 rounded-xl divide-y divide-stone-100">
+          {filteredCountries.map((item) => (
+            <div key={item.id} className="px-3 py-2 flex items-center justify-between">
+              <span className="font-medium text-stone-800">{item.country}</span>
+              <span className="font-mono text-stone-600">
+                {formatCustomerCode(item.code, item.nextSeq, digits)}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-stone-100">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3.5 py-1.5 rounded-xl text-stone-600 hover:bg-stone-100"
+          >
+            关闭
+          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => onSave({ ...codeRules, digits, defaultCode })}
+              className="px-4 py-1.5 rounded-xl bg-stone-800 text-white font-semibold hover:bg-stone-900"
+            >
+              保存规则
             </button>
           )}
         </div>
