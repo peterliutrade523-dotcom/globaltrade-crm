@@ -49,6 +49,7 @@ const DEFAULT_FORM_FIELD_ORDER = [
   'estimatedQuantity',
   'source',
   'stage',
+  'createdAt',
   'nextFollowup',
 ];
 
@@ -422,6 +423,8 @@ function calculateTierFromScore(score) {
 
 function getTierBadgeStyle(tier) {
   switch (tier) {
+    case 'S+':
+      return 'bg-gradient-to-r from-amber-500 to-rose-600 text-white border-rose-600 shadow-sm';
     case 'S':
       return 'bg-stone-800 text-stone-50 border-stone-800';
     case 'A':
@@ -1235,9 +1238,8 @@ export function ForeignTradeCRM() {
           }
 
           if (Array.isArray(metaMap.used_codes_history)) {
-            setUsedCodesHistory((prev) =>
-              Array.from(new Set([...(prev || []), ...metaMap.used_codes_history]))
-            );
+            setUsedCodesHistory(metaMap.used_codes_history);
+            LocalStoreAdapter.saveUsedCodesHistory(metaMap.used_codes_history);
           } else if (Array.isArray(data.usedCodesHistory)) {
             await upsertMetaToCloud('used_codes_history', data.usedCodesHistory);
           }
@@ -1448,6 +1450,7 @@ export function ForeignTradeCRM() {
     let todayCount = 0;
     let overdueCount = 0;
     let upcoming3Count = 0;
+    let superTierCount = 0;
     let highTierCount = 0;
     let quotedOrDealCount = 0;
     const sourceCounts = {};
@@ -1460,6 +1463,7 @@ export function ForeignTradeCRM() {
       if (status === 'today') todayCount++;
       if (status === 'overdue') overdueCount++;
       if (status === 'upcoming3') upcoming3Count++;
+      if (c.tier === 'S+') superTierCount++;
       if (c.tier === 'S' || c.tier === 'A') highTierCount++;
       if (c.stage === '制作方案' || c.stage === '已报价' || c.stage === '已成交') {
         quotedOrDealCount++;
@@ -1473,6 +1477,7 @@ export function ForeignTradeCRM() {
       today: todayCount,
       overdue: overdueCount,
       upcoming3: upcoming3Count,
+      superTier: superTierCount,
       highTier: highTierCount,
       quotedOrDealCount,
       sourceCounts,
@@ -1504,7 +1509,7 @@ export function ForeignTradeCRM() {
     return visibleCustomers.filter((c) => {
       if (filterTier !== 'ALL') {
         if (filterTier === 'HIGH_SA') {
-          if (c.tier !== 'S' && c.tier !== 'A') return false;
+          if (c.tier !== 'S+' && c.tier !== 'S' && c.tier !== 'A') return false;
         } else if (c.tier !== filterTier) {
           return false;
         }
@@ -1546,7 +1551,7 @@ export function ForeignTradeCRM() {
       }
 
       return true;
-    });
+    }).sort((a, b) => (a.tier === 'S+' ? 0 : 1) - (b.tier === 'S+' ? 0 : 1));
   }, [
     visibleCustomers,
     filterTier,
@@ -1607,7 +1612,7 @@ export function ForeignTradeCRM() {
 
   const handleSaveCustomer = (formState) => {
     const score = computeScoreFromSelections(formState.scoringSelections, scoringDimensions);
-    const tier = calculateTierFromScore(score);
+    const tier = formState.manualSuperTier ? 'S+' : calculateTierFromScore(score);
 
     if (editingCustomer) {
       setCustomers((prev) =>
@@ -1626,10 +1631,12 @@ export function ForeignTradeCRM() {
             productInterest: formState.productInterest,
             source: formState.source,
             stage: formState.stage,
+            createdAt: formState.createdAt || c.createdAt || getTodayStr(),
             nextFollowup: formState.nextFollowup,
             notes: formState.notes,
             customValues: formState.customValues || {},
             scoringSelections: formState.scoringSelections,
+            manualSuperTier: Boolean(formState.manualSuperTier),
             score,
             tier,
           };
@@ -1667,10 +1674,11 @@ export function ForeignTradeCRM() {
       stage: formState.stage || STAGES[0].id,
       score,
       tier,
+      manualSuperTier: Boolean(formState.manualSuperTier),
       scoringSelections: formState.scoringSelections,
       ownerId: currentProfile.id,
       ownerName: currentProfile.name,
-      createdAt: getTodayStr(),
+      createdAt: formState.createdAt || getTodayStr(),
       lastContact: getTodayStr(),
       nextFollowup: formState.nextFollowup || getOffsetDateStr(2),
       notes: formState.notes,
@@ -1885,7 +1893,8 @@ export function ForeignTradeCRM() {
           source: SOURCES.includes(row['客户来源']) ? row['客户来源'] : SOURCES[0],
           stage: STAGES.some((s) => s.id === row['跟进阶段']) ? row['跟进阶段'] : STAGES[0].id,
           score: safeScore,
-          tier: calculateTierFromScore(safeScore),
+          manualSuperTier: String(row['意向等级'] || row['客户等级'] || row.tier || '').trim().toUpperCase() === 'S+',
+          tier: String(row['意向等级'] || row['客户等级'] || row.tier || '').trim().toUpperCase() === 'S+' ? 'S+' : calculateTierFromScore(safeScore),
           scoringSelections: getDefaultSelectionsForDimensions(scoringDimensions),
           ownerId: currentProfile.id,
           ownerName: currentProfile.name,
@@ -2512,14 +2521,39 @@ export function ForeignTradeCRM() {
           customers={customers}
           usedCodesHistory={usedCodesHistory}
           onClose={() => setIsCodeRulesModalOpen(false)}
-          onSave={(nextRules) => {
+          onSave={(nextRules, nextUsedCodesHistory) => {
             if (!isAdmin) {
               showToast('仅管理员可修改编号规则', 'warning');
               return;
             }
             setCodeRules(nextRules);
+            if (Array.isArray(nextUsedCodesHistory)) {
+              setUsedCodesHistory(nextUsedCodesHistory);
+            }
             setIsCodeRulesModalOpen(false);
             showToast('已保存客户编号规则（仅对后续新建客户生效）');
+          }}
+          onResetAllocatedCodes={() => {
+            if (!isAdmin) {
+              showToast('仅管理员可重置编号', 'warning');
+              return;
+            }
+            const activeCodes = customers
+              .map((c) => String(c?.customerCode || '').trim().toUpperCase())
+              .filter(Boolean);
+            setUsedCodesHistory(activeCodes);
+            setCodeRules((prev) => ({
+              ...prev,
+              countries: (prev.countries || []).map((item) => ({
+                ...item,
+                nextSeq: 1,
+              })),
+            }));
+            showToast(
+              activeCodes.length > 0
+                ? `已清空历史已删除编号，保留当前 ${activeCodes.length} 个在库客户编号`
+                : '已重置所有永久编号计数，后续新客户将从 0001 重新开始'
+            );
           }}
           showToast={showToast}
         />
@@ -2549,6 +2583,7 @@ function DashboardView({
   const todayStr = getTodayStr();
   const currentMonthStr = todayStr.slice(0, 7);
   const [selectedGrowthMonth, setSelectedGrowthMonth] = useState(currentMonthStr);
+  const [selectedGrowthDate, setSelectedGrowthDate] = useState('');
 
   const growthStats = useMemo(() => {
     const monthSet = new Set([currentMonthStr]);
@@ -2574,7 +2609,9 @@ function DashboardView({
       : currentMonthStr;
 
     const dailyBreakdown = Object.entries(byDay)
-      .filter(([day]) => day.startsWith(activeMonth))
+      .filter(([day]) =>
+        selectedGrowthDate ? day === selectedGrowthDate : day.startsWith(activeMonth)
+      )
       .sort((a, b) => b[0].localeCompare(a[0]))
       .map(([date, count]) => ({ date, count }));
 
@@ -2584,12 +2621,13 @@ function DashboardView({
       todayNewCount,
       currentMonthCount: byMonth[currentMonthStr] || 0,
       selectedMonthCount: byMonth[activeMonth] || 0,
+      selectedDateCount: selectedGrowthDate ? (byDay[selectedGrowthDate] || 0) : 0,
       availableMonths,
       activeMonth,
       dailyBreakdown,
       maxDailyCount,
     };
-  }, [visibleCustomers, currentMonthStr, todayStr, selectedGrowthMonth]);
+  }, [visibleCustomers, currentMonthStr, todayStr, selectedGrowthMonth, selectedGrowthDate]);
 
   return (
     <div className="space-y-4">
@@ -2637,12 +2675,14 @@ function DashboardView({
 
         <button
           type="button"
-          onClick={() => onNavigateCustomers('ALL', 'ALL', 'HIGH_SA')}
+          onClick={() => onNavigateCustomers('ALL', 'ALL', 'S+')}
           className="text-left bg-white rounded-2xl border border-stone-200/90 p-4 hover:border-stone-300 transition-colors"
         >
-          <div className="text-xs text-stone-500">S / A 级高意向</div>
-          <div className="text-2xl font-bold text-emerald-700 mt-1">{stats.highTier}</div>
-          <div className="text-[11px] text-stone-400 mt-1">重点推进转化</div>
+          <div className="text-xs text-stone-500">S+ 级特级高意向</div>
+          <div className="text-2xl font-bold text-rose-600 mt-1">{stats.superTier || 0}</div>
+          <div className="text-[11px] text-stone-400 mt-1">
+            手动直选重点 · S/A级 {stats.highTier} 位
+          </div>
         </button>
 
         <button
@@ -2680,11 +2720,14 @@ function DashboardView({
               位
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-stone-500">查看月份：</span>
             <select
               value={growthStats.activeMonth}
-              onChange={(e) => setSelectedGrowthMonth(e.target.value)}
+              onChange={(e) => {
+                setSelectedGrowthMonth(e.target.value);
+                setSelectedGrowthDate('');
+              }}
               className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-stone-800 font-medium"
             >
               {growthStats.availableMonths.map((m) => (
@@ -2700,12 +2743,42 @@ function DashboardView({
             >
               该月共 {growthStats.selectedMonthCount} 位
             </button>
+
+            <span className="text-stone-500 ml-1">查看日期：</span>
+            <input
+              type="date"
+              value={selectedGrowthDate}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedGrowthDate(val);
+                if (val) setSelectedGrowthMonth(val.slice(0, 7));
+              }}
+              className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-stone-800 font-medium"
+            />
+            {selectedGrowthDate && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigateCustomers('ALL', 'ALL', 'ALL', selectedGrowthDate)}
+                  className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-100 text-stone-700 font-medium"
+                >
+                  该日共 {growthStats.selectedDateCount} 位
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedGrowthDate('')}
+                  className="px-2 py-1.5 rounded-xl text-stone-500 hover:bg-stone-100"
+                >
+                  清除日期
+                </button>
+              </>
+            )}
           </div>
         </div>
 
         {growthStats.dailyBreakdown.length === 0 ? (
           <div className="py-5 text-center text-xs text-stone-400 bg-stone-50/60 rounded-xl border border-stone-100">
-            {growthStats.activeMonth} 暂无新增客户记录
+            {selectedGrowthDate || growthStats.activeMonth} 暂无新增客户记录
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
@@ -2908,7 +2981,7 @@ function CustomersView({
             className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white text-stone-700"
           >
             <option value="ALL">全部评级</option>
-            <option value="HIGH_SA">S / A 级</option>
+            <option value="S+">S+ 级（特级高意向）</option>
             <option value="S">S 级</option>
             <option value="A">A 级</option>
             <option value="B">B 级</option>
@@ -2996,7 +3069,7 @@ function CustomersView({
                 <th className="py-3 px-3.5 font-semibold whitespace-nowrap">客户公司 / 联系人</th>
                 <th className="py-3 px-3.5 font-semibold whitespace-nowrap">国家 / 意向产品</th>
                 <th className="py-3 px-3.5 font-semibold whitespace-nowrap">阶段 / 评级</th>
-                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">下次跟进</th>
+                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">添加 / 下次跟进</th>
                 <th className="py-3 px-3.5 font-semibold whitespace-nowrap">归属</th>
                 <th className="py-3 px-3.5 font-semibold text-right whitespace-nowrap">操作</th>
               </tr>
@@ -3043,7 +3116,7 @@ function CustomersView({
                     </td>
                     <td className="py-3 px-3.5 whitespace-nowrap">
                       <span
-                        className={`font-mono ${
+                        className={`font-mono block ${
                           fStatus === 'overdue'
                             ? 'text-rose-700 font-semibold'
                             : fStatus === 'today'
@@ -3052,6 +3125,9 @@ function CustomersView({
                         }`}
                       >
                         {c.nextFollowup || '-'}
+                      </span>
+                      <span className="text-[11px] text-stone-400 font-mono block mt-0.5">
+                        添加: {getCustomerCreatedDateStr(c)}
                       </span>
                     </td>
                     <td className="py-3 px-3.5 text-stone-600 whitespace-nowrap">{c.ownerName}</td>
@@ -3435,7 +3511,9 @@ function CustomerFormModal({
         estimatedQuantity: customer.estimatedQuantity || '',
         source: customer.source || SOURCES[0],
         stage: customer.stage || STAGES[0].id,
+        createdAt: getCustomerCreatedDateStr(customer),
         nextFollowup: customer.nextFollowup || getOffsetDateStr(2),
+        manualSuperTier: customer.tier === 'S+' || Boolean(customer.manualSuperTier),
         notes: customer.notes || '',
         customValues: customer.customValues || {},
         scoringSelections:
@@ -3455,7 +3533,9 @@ function CustomerFormModal({
       estimatedQuantity: '',
       source: SOURCES[0],
       stage: STAGES[0].id,
+      createdAt: getTodayStr(),
       nextFollowup: getOffsetDateStr(2),
+      manualSuperTier: false,
       notes: '',
       customValues: {},
       scoringSelections: getDefaultSelectionsForDimensions(scoringDimensions),
@@ -3473,7 +3553,42 @@ function CustomerFormModal({
     () => computeScoreFromSelections(formState.scoringSelections, scoringDimensions),
     [formState.scoringSelections, scoringDimensions]
   );
-  const liveTier = calculateTierFromScore(liveScore);
+  const liveTier = formState.manualSuperTier ? 'S+' : calculateTierFromScore(liveScore);
+
+  const duplicateMatches = useMemo(() => {
+    const comp = formState.companyName.trim().toLowerCase();
+    const phoneDigits = formState.phone.replace(/\D/g, '');
+    const email = formState.email.trim().toLowerCase();
+    if (!comp && phoneDigits.length < 6 && !email) return [];
+
+    const matches = [];
+    (existingCustomers || []).forEach((c) => {
+      if (isEditing && c.id === customer?.id) return;
+      const reasons = [];
+      if (comp && String(c.companyName || '').trim().toLowerCase() === comp) {
+        reasons.push('公司名称');
+      }
+      if (phoneDigits.length >= 6) {
+        const cDigits = String(c.phone || '').replace(/\D/g, '');
+        if (cDigits && (cDigits === phoneDigits || (cDigits.length >= 6 && (cDigits.endsWith(phoneDigits) || phoneDigits.endsWith(cDigits))))) {
+          reasons.push('电话/WhatsApp');
+        }
+      }
+      if (email && String(c.email || '').trim().toLowerCase() === email) {
+        reasons.push('邮箱');
+      }
+      if (reasons.length > 0) {
+        matches.push({
+          id: c.id,
+          customerCode: c.customerCode,
+          companyName: c.companyName,
+          ownerName: c.ownerName,
+          reasons,
+        });
+      }
+    });
+    return matches;
+  }, [existingCustomers, isEditing, customer, formState.companyName, formState.phone, formState.email]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -3666,6 +3781,18 @@ function CustomerFormModal({
             </select>
           </div>
         );
+      case 'createdAt':
+        return (
+          <div key="createdAt">
+            <label className="block font-medium text-stone-700 mb-1">添加日期</label>
+            <input
+              type="date"
+              value={formState.createdAt}
+              onChange={(e) => setFormState((prev) => ({ ...prev, createdAt: e.target.value }))}
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+        );
       case 'nextFollowup':
         return (
           <div key="nextFollowup">
@@ -3706,16 +3833,45 @@ function CustomerFormModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-5 text-xs">
+          {duplicateMatches.length > 0 && (
+            <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 space-y-1">
+              <div className="font-semibold">检测到疑似重复客户（请确认是否重复建档）：</div>
+              {duplicateMatches.slice(0, 3).map((m) => (
+                <div key={m.id} className="text-[11px]">
+                  · <span className="font-mono font-semibold">{m.customerCode || '-'}</span>{' '}
+                  {m.companyName}（匹配：{m.reasons.join('、')} · 归属：{m.ownerName || '-'}）
+                </div>
+              ))}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {orderedFieldIds.map((id) => renderFieldById(id))}
           </div>
 
           <div className="p-4 rounded-xl border border-stone-200/90 bg-stone-50/60 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-stone-800">客户意向评分</span>
-              <span className={`px-2.5 py-0.5 rounded border font-bold ${getTierBadgeStyle(liveTier)}`}>
-                {liveTier} 级 · {liveScore} 分
-              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFormState((prev) => ({
+                      ...prev,
+                      manualSuperTier: !prev.manualSuperTier,
+                    }))
+                  }
+                  className={`px-2.5 py-1 rounded-lg border font-semibold transition-colors ${
+                    formState.manualSuperTier
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                      : 'bg-white text-stone-700 border-stone-200 hover:border-rose-300 hover:text-rose-700'
+                  }`}
+                >
+                  {formState.manualSuperTier ? '✓ 已手动直选 S+ 级' : '手动直选 S+ 级'}
+                </button>
+                <span className={`px-2.5 py-0.5 rounded border font-bold ${getTierBadgeStyle(liveTier)}`}>
+                  {formState.manualSuperTier ? `S+ 级 · 手动直选 (${liveScore}分)` : `${liveTier} 级 · ${liveScore} 分`}
+                </span>
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {(scoringDimensions || []).map((dim) => (
@@ -4511,10 +4667,20 @@ function CodeRulesModal({
   usedCodesHistory,
   onClose,
   onSave,
+  onResetAllocatedCodes,
 }) {
   const [digits, setDigits] = useState(codeRules?.digits || 4);
   const [defaultCode, setDefaultCode] = useState(codeRules?.defaultCode || 'GL');
   const [countryFilter, setCountryFilter] = useState('');
+  const [editableCountries, setEditableCountries] = useState(() =>
+    (codeRules?.countries || []).map((item) => ({ ...item }))
+  );
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [batchStartSeq, setBatchStartSeq] = useState('');
+
+  useEffect(() => {
+    setEditableCountries((codeRules?.countries || []).map((item) => ({ ...item })));
+  }, [codeRules]);
 
   const allocatedCount = useMemo(
     () => getAllAllocatedCodes(customers, usedCodesHistory).size,
@@ -4523,14 +4689,59 @@ function CodeRulesModal({
 
   const filteredCountries = useMemo(() => {
     const q = countryFilter.trim().toLowerCase();
-    const list = codeRules?.countries || [];
+    const list = editableCountries || [];
     if (!q) return list.slice(0, 40);
     return list.filter(
       (item) =>
         String(item.country || '').toLowerCase().includes(q) ||
         String(item.code || '').toLowerCase().includes(q)
     );
-  }, [codeRules, countryFilter]);
+  }, [editableCountries, countryFilter]);
+
+  const handleCountrySeqChange = (id, rawVal) => {
+    const nextVal = Math.max(1, Number.parseInt(rawVal, 10) || 1);
+    setEditableCountries((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, nextSeq: nextVal } : item))
+    );
+  };
+
+  const handleApplyBatchSeq = () => {
+    const parsed = Number.parseInt(batchStartSeq, 10);
+    if (!Number.isFinite(parsed) || parsed < 1) return;
+    setEditableCountries((prev) => prev.map((item) => ({ ...item, nextSeq: parsed })));
+    setBatchStartSeq('');
+  };
+
+  const handleSaveRules = () => {
+    const seqByPrefix = new Map();
+    editableCountries.forEach((item) => {
+      const prefix = String(item.code || '').trim().toUpperCase();
+      if (prefix) seqByPrefix.set(prefix, Math.max(1, Number(item.nextSeq) || 1));
+    });
+    const activeCodesSet = new Set(
+      (customers || [])
+        .map((c) => String(c?.customerCode || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    const prunedHistory = (usedCodesHistory || []).filter((code) => {
+      const upper = String(code || '').trim().toUpperCase();
+      if (!upper) return false;
+      if (activeCodesSet.has(upper)) return true;
+      const parts = upper.split('-');
+      if (parts.length !== 2) return true;
+      const [prefix, numStr] = parts;
+      const seqNum = Number.parseInt(numStr, 10);
+      const targetNext = seqByPrefix.get(prefix);
+      if (targetNext && Number.isFinite(seqNum) && seqNum >= targetNext) {
+        return false;
+      }
+      return true;
+    });
+    onSave(
+      { ...codeRules, digits, defaultCode, countries: editableCountries },
+      prunedHistory
+    );
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -4538,19 +4749,53 @@ function CodeRulesModal({
         className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain my-auto p-4 sm:p-6 space-y-4 text-xs"
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
-        <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+        <div className="flex items-start justify-between border-b border-stone-100 pb-3 gap-3">
           <div>
             <h3 className="text-base font-bold text-stone-900">国家 / 地区客户编号规则</h3>
-            <p className="text-stone-500 mt-0.5">
-              已分配永久编号：{allocatedCount} 个（编号顺延，删除客户后不会回收复用）
-            </p>
+            <div className="flex flex-wrap items-center gap-2 mt-1">
+              <p className="text-stone-500">
+                已分配永久编号：<span className="font-semibold text-stone-800">{allocatedCount}</span> 个（编号顺延，删除客户后不会回收复用）
+              </p>
+              {isAdmin && (
+                confirmingReset ? (
+                  <span className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-lg px-2 py-0.5">
+                    <span className="text-rose-700 font-medium">确认归零重置？</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onResetAllocatedCodes?.();
+                        setConfirmingReset(false);
+                      }}
+                      className="px-2 py-0.5 rounded bg-rose-600 text-white font-semibold hover:bg-rose-700"
+                    >
+                      确认
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingReset(false)}
+                      className="px-1.5 py-0.5 rounded text-stone-600 hover:bg-stone-200/70"
+                    >
+                      取消
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingReset(true)}
+                    className="px-2 py-0.5 rounded-lg border border-rose-200 bg-rose-50/70 text-rose-700 font-medium hover:bg-rose-100"
+                  >
+                    重置历史编号
+                  </button>
+                )
+              )}
+            </div>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 text-stone-400 hover:text-stone-700">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="block font-medium text-stone-700 mb-1">流水号位数</label>
             <input
@@ -4573,6 +4818,28 @@ function CodeRulesModal({
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white disabled:bg-stone-100 font-mono"
             />
           </div>
+          {isAdmin && (
+            <div>
+              <label className="block font-medium text-stone-700 mb-1">批量设置下个起始号</label>
+              <div className="flex gap-1.5">
+                <input
+                  type="number"
+                  min={1}
+                  value={batchStartSeq}
+                  onChange={(e) => setBatchStartSeq(e.target.value)}
+                  placeholder="如 1"
+                  className="w-full px-2.5 py-2 border border-stone-200 rounded-xl bg-white font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyBatchSeq}
+                  className="px-2.5 py-2 rounded-xl border border-stone-200 bg-stone-100 hover:bg-stone-200 text-stone-700 font-medium shrink-0"
+                >
+                  应用
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div>
@@ -4587,11 +4854,25 @@ function CodeRulesModal({
 
         <div className="max-h-56 overflow-y-auto border border-stone-200/80 rounded-xl divide-y divide-stone-100">
           {filteredCountries.map((item) => (
-            <div key={item.id} className="px-3 py-2 flex items-center justify-between">
+            <div key={item.id} className="px-3 py-2 flex items-center justify-between gap-2">
               <span className="font-medium text-stone-800">{item.country}</span>
-              <span className="font-mono text-stone-600">
-                {formatCustomerCode(item.code, item.nextSeq, digits)}
-              </span>
+              <div className="flex items-center gap-2">
+                {isAdmin && (
+                  <label className="inline-flex items-center gap-1 text-stone-500">
+                    <span>下个序号</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={item.nextSeq || 1}
+                      onChange={(e) => handleCountrySeqChange(item.id, e.target.value)}
+                      className="w-16 px-2 py-0.5 border border-stone-200 rounded-lg bg-white text-stone-800 font-mono text-right"
+                    />
+                  </label>
+                )}
+                <span className="font-mono text-stone-600 min-w-[78px] text-right">
+                  {formatCustomerCode(item.code, item.nextSeq, digits)}
+                </span>
+              </div>
             </div>
           ))}
         </div>
@@ -4607,7 +4888,7 @@ function CodeRulesModal({
           {isAdmin && (
             <button
               type="button"
-              onClick={() => onSave({ ...codeRules, digits, defaultCode })}
+              onClick={handleSaveRules}
               className="px-4 py-1.5 rounded-xl bg-stone-800 text-white font-semibold hover:bg-stone-900"
             >
               保存规则
