@@ -59,6 +59,22 @@ const DEFAULT_CUSTOM_FIELDS_CONFIG = {
   customFields: [],
 };
 
+const BUILTIN_FIELD_DEFAULTS = {
+  customerCode: { label: '客户编号（可编辑）', placeholder: '自动生成' },
+  companyName: { label: '客户公司名称', placeholder: '例如：Global Steel Co.' },
+  contactName: { label: '联系人姓名', placeholder: '例如：David Miller' },
+  jobTitle: { label: '职位', placeholder: '例如：Procurement Director' },
+  phone: { label: 'WhatsApp / 电话', placeholder: '含国家区号，如 +84903118892' },
+  email: { label: '电子邮箱', placeholder: 'name@company.com' },
+  country: { label: '国家 / 地区', placeholder: '输入或选择国家，如 越南 / 沙特阿拉伯' },
+  productInterest: { label: '意向产品', placeholder: '例如：全自动冷弯成型生产线' },
+  estimatedQuantity: { label: '预估采购数量', placeholder: '例如：2套整线' },
+  source: { label: '客户来源', placeholder: '' },
+  stage: { label: '跟进阶段', placeholder: '' },
+  createdAt: { label: '添加日期', placeholder: '' },
+  nextFollowup: { label: '下次跟进日期', placeholder: '' },
+};
+
 const WORLD_COUNTRY_ENTRIES = [
   { code: 'CN', name: '中国', aliases: ['China', 'PRC', '中国大陆'] },
   { code: 'HK', name: '中国香港', aliases: ['香港', 'Hong Kong'] },
@@ -1150,6 +1166,15 @@ export function ForeignTradeCRM() {
   const [isSwitchAccountModalOpen, setIsSwitchAccountModalOpen] = useState(false);
   const [passwordPromptTarget, setPasswordPromptTarget] = useState(null);
   const [passwordInput, setPasswordInput] = useState('');
+  const [loginGateSelectedId, setLoginGateSelectedId] = useState('');
+  const [loginGatePassword, setLoginGatePassword] = useState('');
+  const [isSessionVerified, setIsSessionVerified] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem('crm_v2_verified_auth'));
+    } catch {
+      return false;
+    }
+  });
   const [isScoringConfigModalOpen, setIsScoringConfigModalOpen] = useState(false);
   const [isCodeRulesModalOpen, setIsCodeRulesModalOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
@@ -1606,6 +1631,46 @@ export function ForeignTradeCRM() {
   }, [teamMembers, currentUserId]);
 
   const isAdmin = currentProfile?.role === 'ADMIN';
+
+  const isAuthLocked = useMemo(() => {
+    if (loadingData) return false;
+    if (!currentProfile?.password) return false;
+    try {
+      const savedAuth = localStorage.getItem('crm_v2_verified_auth') || '';
+      if (savedAuth === `${currentProfile.id}:${currentProfile.password}`) {
+        return false;
+      }
+    } catch {
+      // ignore storage error
+    }
+    return !isSessionVerified;
+  }, [loadingData, currentProfile, isSessionVerified]);
+
+  useEffect(() => {
+    if (isAuthLocked && !loginGateSelectedId && currentProfile?.id) {
+      setLoginGateSelectedId(currentProfile.id);
+    }
+  }, [isAuthLocked, loginGateSelectedId, currentProfile]);
+
+  const handleLoginGateSubmit = (e) => {
+    e.preventDefault();
+    const target = teamMembers.find((m) => m.id === loginGateSelectedId) || currentProfile;
+    if (!target) return;
+    if (target.password && loginGatePassword !== target.password) {
+      showToast('密码错误，请重试', 'error');
+      return;
+    }
+    try {
+      localStorage.setItem('crm_v2_verified_auth', `${target.id}:${target.password || ''}`);
+    } catch {
+      // ignore
+    }
+    setCurrentUserId(target.id);
+    setFilterOwner('ALL');
+    setIsSessionVerified(true);
+    setLoginGatePassword('');
+    showToast(`欢迎回来，${target.name}`);
+  };
 
   const visibleCustomers = useMemo(() => {
     if (isAdmin) return customers;
@@ -2189,6 +2254,15 @@ export function ForeignTradeCRM() {
       showToast('密码错误，请重试', 'error');
       return;
     }
+    try {
+      localStorage.setItem(
+        'crm_v2_verified_auth',
+        `${passwordPromptTarget.id}:${passwordPromptTarget.password || ''}`
+      );
+    } catch {
+      // ignore
+    }
+    setIsSessionVerified(true);
     setCurrentUserId(passwordPromptTarget.id);
     setFilterOwner('ALL');
     setPasswordPromptTarget(null);
@@ -2201,6 +2275,13 @@ export function ForeignTradeCRM() {
     setTeamMembers((prev) =>
       prev.map((m) => (m.id === memberId ? { ...m, password: nextPassword } : m))
     );
+    if (memberId === currentUserId) {
+      try {
+        localStorage.setItem('crm_v2_verified_auth', `${memberId}:${nextPassword || ''}`);
+      } catch {
+        // ignore
+      }
+    }
     showToast('已更新成员密码');
   };
 
@@ -2674,6 +2755,64 @@ export function ForeignTradeCRM() {
           onAddSalesperson={handleAddSalesperson}
           onDeleteSalesperson={handleDeleteSalesperson}
         />
+      )}
+
+      {isAuthLocked && (
+        <div className="fixed inset-0 z-[80] bg-stone-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleLoginGateSubmit}
+            className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-sm p-5 space-y-4 text-xs"
+          >
+            <div className="flex items-center gap-2.5 border-b border-stone-100 pb-3">
+              <div className="w-8 h-8 rounded-xl bg-stone-900 text-white flex items-center justify-center">
+                <Lock className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-stone-900">GlobalTrade CRM 安全验证</h3>
+                <p className="text-[11px] text-stone-500">
+                  当前账号已设密码保护，请选择账号并验证密码后进入
+                </p>
+              </div>
+            </div>
+            <div>
+              <label className="block font-medium text-stone-700 mb-1">选择登录账号</label>
+              <select
+                value={loginGateSelectedId || currentProfile?.id || ''}
+                onChange={(e) => {
+                  setLoginGateSelectedId(e.target.value);
+                  setLoginGatePassword('');
+                }}
+                className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+              >
+                {teamMembers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}（{getRoleLabel(m.role)}）{m.password ? ' · 已设密码' : ' · 免密'}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {(teamMembers.find((m) => m.id === (loginGateSelectedId || currentProfile?.id))?.password || '') !== '' && (
+              <div>
+                <label className="block font-medium text-stone-700 mb-1">登录密码</label>
+                <input
+                  type="password"
+                  autoFocus
+                  required
+                  value={loginGatePassword}
+                  onChange={(e) => setLoginGatePassword(e.target.value)}
+                  placeholder="请输入该账号的密码"
+                  className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+                />
+              </div>
+            )}
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white font-semibold"
+            >
+              验证并进入工作台
+            </button>
+          </form>
+        </div>
       )}
 
       {passwordPromptTarget && (
@@ -3839,6 +3978,16 @@ function CustomerFormModal({
 
   const orderedFieldIds = customFieldsConfig?.fieldOrder || DEFAULT_FORM_FIELD_ORDER;
   const customFieldDefs = customFieldsConfig?.customFields || [];
+  const builtInOverrides = customFieldsConfig?.builtInOverrides || {};
+
+  const getFieldMeta = (id) => {
+    const def = BUILTIN_FIELD_DEFAULTS[id] || { label: id, placeholder: '' };
+    const ov = builtInOverrides[id] || {};
+    return {
+      label: (ov.label && ov.label.trim()) || def.label,
+      placeholder: ov.placeholder !== undefined && ov.placeholder !== '' ? ov.placeholder : def.placeholder,
+    };
+  };
 
   const renderFieldById = (fieldId) => {
     const customDef = customFieldDefs.find((f) => f.id === fieldId);
@@ -3863,10 +4012,11 @@ function CustomerFormModal({
     }
 
     switch (fieldId) {
-      case 'customerCode':
+      case 'customerCode': {
+        const meta = getFieldMeta('customerCode');
         return (
           <div key="customerCode">
-            <label className="block font-medium text-stone-700 mb-1">客户编号（可编辑）</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <input
               type="text"
               value={formState.customerCode}
@@ -3874,86 +4024,98 @@ function CustomerFormModal({
                 setIsCodeManuallyEdited(true);
                 setFormState((prev) => ({ ...prev, customerCode: e.target.value }));
               }}
-              placeholder={autoGeneratedCode || '自动生成'}
+              placeholder={autoGeneratedCode || meta.placeholder}
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white text-stone-800 font-mono font-semibold"
             />
           </div>
         );
-      case 'companyName':
+      }
+      case 'companyName': {
+        const meta = getFieldMeta('companyName');
         return (
           <div key="companyName">
-            <label className="block font-medium text-stone-700 mb-1">客户公司名称</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <input
               type="text"
               value={formState.companyName}
               onChange={(e) => setFormState((prev) => ({ ...prev, companyName: e.target.value }))}
-              placeholder="例如：Global Steel Co."
+              placeholder={meta.placeholder}
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
             />
           </div>
         );
-      case 'contactName':
+      }
+      case 'contactName': {
+        const meta = getFieldMeta('contactName');
         return (
           <div key="contactName">
-            <label className="block font-medium text-stone-700 mb-1">联系人姓名</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <input
               type="text"
               value={formState.contactName}
               onChange={(e) => setFormState((prev) => ({ ...prev, contactName: e.target.value }))}
-              placeholder="例如：David Miller"
+              placeholder={meta.placeholder}
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
             />
           </div>
         );
-      case 'jobTitle':
+      }
+      case 'jobTitle': {
+        const meta = getFieldMeta('jobTitle');
         return (
           <div key="jobTitle">
-            <label className="block font-medium text-stone-700 mb-1">职位</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <input
               type="text"
               value={formState.jobTitle}
               onChange={(e) => setFormState((prev) => ({ ...prev, jobTitle: e.target.value }))}
-              placeholder="例如：Procurement Director"
+              placeholder={meta.placeholder}
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
             />
           </div>
         );
-      case 'phone':
+      }
+      case 'phone': {
+        const meta = getFieldMeta('phone');
         return (
           <div key="phone">
-            <label className="block font-medium text-stone-700 mb-1">WhatsApp / 电话</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <input
               type="text"
               value={formState.phone}
               onChange={(e) => setFormState((prev) => ({ ...prev, phone: e.target.value }))}
-              placeholder="含国家区号，如 +84903118892"
+              placeholder={meta.placeholder}
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
             />
           </div>
         );
-      case 'email':
+      }
+      case 'email': {
+        const meta = getFieldMeta('email');
         return (
           <div key="email">
-            <label className="block font-medium text-stone-700 mb-1">电子邮箱</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <input
               type="text"
               value={formState.email}
               onChange={(e) => setFormState((prev) => ({ ...prev, email: e.target.value }))}
-              placeholder="name@company.com"
+              placeholder={meta.placeholder}
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
             />
           </div>
         );
-      case 'country':
+      }
+      case 'country': {
+        const meta = getFieldMeta('country');
         return (
           <div key="country">
-            <label className="block font-medium text-stone-700 mb-1">国家 / 地区</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <input
               type="text"
               list="world-countries-datalist"
               value={formState.country}
               onChange={(e) => setFormState((prev) => ({ ...prev, country: e.target.value }))}
-              placeholder="输入或选择国家，如 越南 / 沙特阿拉伯"
+              placeholder={meta.placeholder}
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
             />
             <datalist id="world-countries-datalist">
@@ -3963,36 +4125,42 @@ function CustomerFormModal({
             </datalist>
           </div>
         );
-      case 'productInterest':
+      }
+      case 'productInterest': {
+        const meta = getFieldMeta('productInterest');
         return (
           <div key="productInterest">
-            <label className="block font-medium text-stone-700 mb-1">意向产品</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <input
               type="text"
               value={formState.productInterest}
               onChange={(e) => setFormState((prev) => ({ ...prev, productInterest: e.target.value }))}
-              placeholder="例如：全自动冷弯成型生产线"
+              placeholder={meta.placeholder}
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
             />
           </div>
         );
-      case 'estimatedQuantity':
+      }
+      case 'estimatedQuantity': {
+        const meta = getFieldMeta('estimatedQuantity');
         return (
           <div key="estimatedQuantity">
-            <label className="block font-medium text-stone-700 mb-1">预估采购数量</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <input
               type="text"
               value={formState.estimatedQuantity}
               onChange={(e) => setFormState((prev) => ({ ...prev, estimatedQuantity: e.target.value }))}
-              placeholder="例如：2套整线"
+              placeholder={meta.placeholder}
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
             />
           </div>
         );
-      case 'source':
+      }
+      case 'source': {
+        const meta = getFieldMeta('source');
         return (
           <div key="source">
-            <label className="block font-medium text-stone-700 mb-1">客户来源</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <select
               value={formState.source}
               onChange={(e) => setFormState((prev) => ({ ...prev, source: e.target.value }))}
@@ -4006,10 +4174,12 @@ function CustomerFormModal({
             </select>
           </div>
         );
-      case 'stage':
+      }
+      case 'stage': {
+        const meta = getFieldMeta('stage');
         return (
           <div key="stage">
-            <label className="block font-medium text-stone-700 mb-1">跟进阶段</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <select
               value={formState.stage}
               onChange={(e) => setFormState((prev) => ({ ...prev, stage: e.target.value }))}
@@ -4023,10 +4193,12 @@ function CustomerFormModal({
             </select>
           </div>
         );
-      case 'createdAt':
+      }
+      case 'createdAt': {
+        const meta = getFieldMeta('createdAt');
         return (
           <div key="createdAt">
-            <label className="block font-medium text-stone-700 mb-1">添加日期</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <input
               type="date"
               value={formState.createdAt}
@@ -4035,10 +4207,12 @@ function CustomerFormModal({
             />
           </div>
         );
-      case 'nextFollowup':
+      }
+      case 'nextFollowup': {
+        const meta = getFieldMeta('nextFollowup');
         return (
           <div key="nextFollowup">
-            <label className="block font-medium text-stone-700 mb-1">下次跟进日期</label>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
             <input
               type="date"
               value={formState.nextFollowup}
@@ -4047,6 +4221,7 @@ function CustomerFormModal({
             />
           </div>
         );
+      }
       default:
         return null;
     }
@@ -4767,6 +4942,9 @@ function SwitchOrRegisterAccountModal({
   });
   const [newFieldLabel, setNewFieldLabel] = useState('');
   const [newFieldPlaceholder, setNewFieldPlaceholder] = useState('');
+  const [editingCustomFieldId, setEditingCustomFieldId] = useState(null);
+  const [editCustomDraft, setEditCustomDraft] = useState({ label: '', placeholder: '' });
+  const [showBuiltInEditor, setShowBuiltInEditor] = useState(false);
 
   const handleCreateMember = (e) => {
     e.preventDefault();
@@ -4938,7 +5116,16 @@ function SwitchOrRegisterAccountModal({
             </div>
 
             <div className="p-4 rounded-xl border border-stone-200/90 bg-stone-50/60 space-y-3">
-              <div className="font-bold text-stone-800">录入新客户自定义字段（仅管理员可修改）</div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-stone-800">可修改录入字段模板（仅管理员可修改）</div>
+                <button
+                  type="button"
+                  onClick={() => setShowBuiltInEditor((prev) => !prev)}
+                  className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-100 text-stone-700 font-medium"
+                >
+                  {showBuiltInEditor ? '收起系统字段修改' : '修改系统自带字段名称'}
+                </button>
+              </div>
               <form onSubmit={handleAddCustomField} className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
@@ -4962,28 +5149,147 @@ function SwitchOrRegisterAccountModal({
                 </button>
               </form>
               {customFields.length > 0 && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {customFields.map((cf) => (
-                    <span
-                      key={cf.id}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-stone-200 text-stone-700"
-                    >
-                      <span>{cf.label}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateCustomFieldsConfig({
-                            ...customFieldsConfig,
-                            fieldOrder: (customFieldsConfig.fieldOrder || []).filter((id) => id !== cf.id),
-                            customFields: customFields.filter((item) => item.id !== cf.id),
-                          })
-                        }
-                        className="text-stone-400 hover:text-rose-600"
+                <div className="space-y-1.5 pt-1">
+                  {customFields.map((cf) =>
+                    editingCustomFieldId === cf.id ? (
+                      <div key={cf.id} className="flex flex-col sm:flex-row gap-1.5 bg-white p-2 rounded-xl border border-stone-300">
+                        <input
+                          type="text"
+                          value={editCustomDraft.label}
+                          onChange={(e) => setEditCustomDraft((prev) => ({ ...prev, label: e.target.value }))}
+                          placeholder="字段名称"
+                          className="flex-1 px-2.5 py-1 border border-stone-200 rounded-lg"
+                        />
+                        <input
+                          type="text"
+                          value={editCustomDraft.placeholder}
+                          onChange={(e) => setEditCustomDraft((prev) => ({ ...prev, placeholder: e.target.value }))}
+                          placeholder="输入提示"
+                          className="flex-1 px-2.5 py-1 border border-stone-200 rounded-lg"
+                        />
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!editCustomDraft.label.trim()) return;
+                              onUpdateCustomFieldsConfig({
+                                ...customFieldsConfig,
+                                customFields: customFields.map((item) =>
+                                  item.id === cf.id
+                                    ? {
+                                        ...item,
+                                        label: editCustomDraft.label.trim(),
+                                        placeholder: editCustomDraft.placeholder.trim(),
+                                      }
+                                    : item
+                                ),
+                              });
+                              setEditingCustomFieldId(null);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-stone-800 text-white font-semibold"
+                          >
+                            保存
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingCustomFieldId(null)}
+                            className="px-2 py-1 rounded-lg text-stone-500 hover:bg-stone-100"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <span
+                        key={cf.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 mr-2 rounded-lg bg-white border border-stone-200 text-stone-700"
                       >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
+                        <span>{cf.label}</span>
+                        {cf.placeholder && <span className="text-[11px] text-stone-400">({cf.placeholder})</span>}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCustomFieldId(cf.id);
+                            setEditCustomDraft({ label: cf.label || '', placeholder: cf.placeholder || '' });
+                          }}
+                          className="text-stone-400 hover:text-stone-800"
+                          title="修改字段"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateCustomFieldsConfig({
+                              ...customFieldsConfig,
+                              fieldOrder: (customFieldsConfig.fieldOrder || []).filter((id) => id !== cf.id),
+                              customFields: customFields.filter((item) => item.id !== cf.id),
+                            })
+                          }
+                          className="text-stone-400 hover:text-rose-600"
+                          title="删除字段"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    )
+                  )}
+                </div>
+              )}
+
+              {showBuiltInEditor && (
+                <div className="pt-2 border-t border-stone-200/80 space-y-2 max-h-56 overflow-y-auto">
+                  <div className="text-[11px] text-stone-500">
+                    修改系统自带字段的显示名称与输入提示（留空则使用默认名称）：
+                  </div>
+                  {Object.entries(BUILTIN_FIELD_DEFAULTS).map(([fieldId, def]) => {
+                    const ov = customFieldsConfig?.builtInOverrides?.[fieldId] || {};
+                    return (
+                      <div key={fieldId} className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center bg-white p-2 rounded-lg border border-stone-200/80">
+                        <span className="sm:col-span-3 text-[11px] text-stone-500 truncate" title={def.label}>
+                          默认：{def.label}
+                        </span>
+                        <input
+                          type="text"
+                          value={ov.label || ''}
+                          onChange={(e) => {
+                            const nextOverrides = {
+                              ...(customFieldsConfig?.builtInOverrides || {}),
+                              [fieldId]: {
+                                ...(customFieldsConfig?.builtInOverrides?.[fieldId] || {}),
+                                label: e.target.value,
+                              },
+                            };
+                            onUpdateCustomFieldsConfig({
+                              ...(customFieldsConfig || DEFAULT_CUSTOM_FIELDS_CONFIG),
+                              builtInOverrides: nextOverrides,
+                            });
+                          }}
+                          placeholder="自定义显示名称"
+                          className="sm:col-span-4 px-2 py-1 border border-stone-200 rounded-lg bg-stone-50/50"
+                        />
+                        <input
+                          type="text"
+                          value={ov.placeholder || ''}
+                          onChange={(e) => {
+                            const nextOverrides = {
+                              ...(customFieldsConfig?.builtInOverrides || {}),
+                              [fieldId]: {
+                                ...(customFieldsConfig?.builtInOverrides?.[fieldId] || {}),
+                                placeholder: e.target.value,
+                              },
+                            };
+                            onUpdateCustomFieldsConfig({
+                              ...(customFieldsConfig || DEFAULT_CUSTOM_FIELDS_CONFIG),
+                              builtInOverrides: nextOverrides,
+                            });
+                          }}
+                          placeholder={def.placeholder || '自定义输入提示'}
+                          className="sm:col-span-5 px-2 py-1 border border-stone-200 rounded-lg bg-stone-50/50"
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
