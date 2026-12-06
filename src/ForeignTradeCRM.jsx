@@ -76,7 +76,7 @@ const WORLD_COUNTRY_ENTRIES = [
   { code: 'BR', name: '巴西', aliases: ['Brazil'] },
   { code: 'MX', name: '墨西哥', aliases: ['Mexico'] },
   { code: 'DE', name: '德国', aliases: ['Germany'] },
-  { code: 'GB', name: '英国', aliases: ['UK', 'United Kingdom'] },
+  { code: 'GB', name: '英国', aliases: ['UK', 'United Kingdom', 'Britain'] },
   { code: 'FR', name: '法国', aliases: ['France'] },
   { code: 'IT', name: '意大利', aliases: ['Italy'] },
   { code: 'ES', name: '西班牙', aliases: ['Spain'] },
@@ -92,6 +92,172 @@ const WORLD_COUNTRY_ENTRIES = [
   { code: 'ZA', name: '南非', aliases: ['South Africa'] },
   { code: 'NG', name: '尼日利亚', aliases: ['Nigeria'] },
   { code: 'KE', name: '肯尼亚', aliases: ['Kenya'] },
+  { code: 'AF', name: '阿富汗', aliases: ['Afghanistan'] },
+  { code: 'AL', name: '阿尔巴尼亚', aliases: ['Albania'] },
+  { code: 'DZ', name: '阿尔及利亚', aliases: ['Algeria'] },
+  { code: 'AD', name: '安道尔', aliases: ['Andorra'] },
+  { code: 'AO', name: '安哥拉', aliases: ['Angola'] },
+  { code: 'AG', name: '安提瓜和巴布达', aliases: ['Antigua and Barbuda'] },
+  { code: 'AR', name: '阿根廷', aliases: ['Argentina'] },
+  { code: 'AM', name: '亚美尼亚', aliases: ['Armenia'] },
+  { code: 'AT', name: '奥地利', aliases: ['Austria'] },
+  { code: 'AZ', name: '阿塞拜疆', aliases: ['Azerbaijan'] },
+  { code: 'BS', name: '巴哈马', aliases: ['Bahamas'] },
+  { code: 'BH', name: '巴林', aliases: ['Bahrain'] },
+  { code: 'BD', name: '孟加拉国', aliases: ['孟加拉', 'Bangladesh'] },
+  { code: 'BB', name: '巴巴多斯', aliases: ['Barbados'] },
+  { code: 'BY', name: '白俄罗斯', aliases: ['Belarus'] },
+  { code: 'BE', name: '比利时', aliases: ['Belgium'] },
+  { code: 'BZ', name: '伯利兹', aliases: ['Belize'] },
+  { code: 'BJ', name: '贝宁', aliases: ['Benin'] },
+  { code: 'BT', name: '不丹', aliases: ['Bhutan'] },
+  { code: 'BO', name: '玻利维亚', aliases: ['Bolivia'] },
+  { code: 'BA', name: '波黑', aliases: ['波斯尼亚和黑塞哥维那', 'Bosnia and Herzegovina'] },
+  { code: 'BW', name: '博茨瓦纳', aliases: ['Botswana'] },
+  { code: 'BN', name: '文莱', aliases: ['Brunei'] },
+  { code: 'BG', name: '保加利亚', aliases: ['Bulgaria'] },
+  { code: 'BF', name: '布基纳法索', aliases: ['Burkina Faso'] },
+  { code: 'BI', name: '布隆迪', aliases: ['Burundi'] },
+  { code: 'CV', name: '佛得角', aliases: ['Cabo Verde', 'Cape Verde'] },
+  { code: 'KH', name: '柬埔寨', aliases: ['Cambodia'] },
+  { code: 'CM', name: '喀麦隆', aliases: ['Cameroon'] },
+  { code: 'CF', name: '中非', aliases: ['Central African Republic'] },
+  { code: 'TD', name: '乍得', aliases: ['Chad'] },
+  { code: 'CO', name: '哥伦比亚', aliases: ['Colombia'] },
+  { code: 'KM', name: '科摩罗', aliases: ['Comoros'] },
+  { code: 'CG', name: '刚果（布）', aliases: ['刚果共和国', 'Congo'] },
+  { code: 'CD', name: '刚果（金）', aliases: ['刚果民主共和国', 'DR Congo', 'DRC'] },
+  { code: 'CR', name: '哥斯达黎加', aliases: ['Costa Rica'] },
+  { code: 'CI', name: '科特迪瓦', aliases: ['Ivory Coast', "Cote d'Ivoire"] },
+  { code: 'HR', name: '克罗地亚', aliases: ['Croatia'] },
+  { code: 'CU', name: '古巴', aliases: ['Cuba'] },
+  { code: 'CY', name: '塞浦路斯', aliases: ['Cyprus'] },
+  { code: 'CZ', name: '捷克', aliases: ['Czechia', 'Czech Republic'] },
+  { code: 'DK', name: '丹麦', aliases: ['Denmark'] },
+  { code: 'DJ', name: '吉布提', aliases: ['Djibouti'] },
+  { code: 'DM', name: '多米尼克', aliases: ['Dominica'] },
+  { code: 'DO', name: '多米尼加', aliases: ['Dominican Republic'] },
+  { code: 'EC', name: '厄瓜多尔', aliases: ['Ecuador'] },
+  { code: 'SV', name: '萨尔瓦多', aliases: ['El Salvador'] },
+  { code: 'GQ', name: '赤道几内亚', aliases: ['Equatorial Guinea'] },
+  { code: 'ER', name: '厄立特里亚', aliases: ['Eritrea'] },
+  { code: 'EE', name: '爱沙尼亚', aliases: ['Estonia'] },
+  { code: 'SZ', name: '斯威士兰', aliases: ['Eswatini', 'Swaziland'] },
+  { code: 'ET', name: '埃塞俄比亚', aliases: ['Ethiopia'] },
+  { code: 'FJ', name: '斐济', aliases: ['Fiji'] },
+  { code: 'FI', name: '芬兰', aliases: ['Finland'] },
+  { code: 'GA', name: '加蓬', aliases: ['Gabon'] },
+  { code: 'GM', name: '冈比亚', aliases: ['Gambia'] },
+  { code: 'GE', name: '格鲁吉亚', aliases: ['Georgia'] },
+  { code: 'GH', name: '加纳', aliases: ['Ghana'] },
+  { code: 'GR', name: '希腊', aliases: ['Greece'] },
+  { code: 'GD', name: '格林纳达', aliases: ['Grenada'] },
+  { code: 'GT', name: '危地马拉', aliases: ['Guatemala'] },
+  { code: 'GN', name: '几内亚', aliases: ['Guinea'] },
+  { code: 'GW', name: '几内亚比绍', aliases: ['Guinea-Bissau'] },
+  { code: 'GY', name: '圭亚那', aliases: ['Guyana'] },
+  { code: 'HT', name: '海地', aliases: ['Haiti'] },
+  { code: 'HN', name: '洪都拉斯', aliases: ['Honduras'] },
+  { code: 'HU', name: '匈牙利', aliases: ['Hungary'] },
+  { code: 'IS', name: '冰岛', aliases: ['Iceland'] },
+  { code: 'IR', name: '伊朗', aliases: ['Iran'] },
+  { code: 'IQ', name: '伊拉克', aliases: ['Iraq'] },
+  { code: 'IE', name: '爱尔兰', aliases: ['Ireland'] },
+  { code: 'IL', name: '以色列', aliases: ['Israel'] },
+  { code: 'JM', name: '牙买加', aliases: ['Jamaica'] },
+  { code: 'JO', name: '约旦', aliases: ['Jordan'] },
+  { code: 'KZ', name: '哈萨克斯坦', aliases: ['Kazakhstan'] },
+  { code: 'KI', name: '基里巴斯', aliases: ['Kiribati'] },
+  { code: 'KP', name: '朝鲜', aliases: ['North Korea'] },
+  { code: 'KW', name: '科威特', aliases: ['Kuwait'] },
+  { code: 'KG', name: '吉尔吉斯斯坦', aliases: ['Kyrgyzstan'] },
+  { code: 'LA', name: '老挝', aliases: ['Laos'] },
+  { code: 'LV', name: '拉脱维亚', aliases: ['Latvia'] },
+  { code: 'LB', name: '黎巴嫩', aliases: ['Lebanon'] },
+  { code: 'LS', name: '莱索托', aliases: ['Lesotho'] },
+  { code: 'LR', name: '利比里亚', aliases: ['Liberia'] },
+  { code: 'LY', name: '利比亚', aliases: ['Libya'] },
+  { code: 'LI', name: '列支敦士登', aliases: ['Liechtenstein'] },
+  { code: 'LT', name: '立陶宛', aliases: ['Lithuania'] },
+  { code: 'LU', name: '卢森堡', aliases: ['Luxembourg'] },
+  { code: 'MG', name: '马达加斯加', aliases: ['Madagascar'] },
+  { code: 'MW', name: '马拉维', aliases: ['Malawi'] },
+  { code: 'MV', name: '马尔代夫', aliases: ['Maldives'] },
+  { code: 'ML', name: '马里', aliases: ['Mali'] },
+  { code: 'MT', name: '马耳他', aliases: ['Malta'] },
+  { code: 'MH', name: '马绍尔群岛', aliases: ['Marshall Islands'] },
+  { code: 'MR', name: '毛里塔尼亚', aliases: ['Mauritania'] },
+  { code: 'MU', name: '毛里求斯', aliases: ['Mauritius'] },
+  { code: 'FM', name: '密克罗尼西亚', aliases: ['Micronesia'] },
+  { code: 'MD', name: '摩尔多瓦', aliases: ['Moldova'] },
+  { code: 'MC', name: '摩纳哥', aliases: ['Monaco'] },
+  { code: 'MN', name: '蒙古', aliases: ['Mongolia'] },
+  { code: 'ME', name: '黑山', aliases: ['Montenegro'] },
+  { code: 'MA', name: '摩洛哥', aliases: ['Morocco'] },
+  { code: 'MZ', name: '莫桑比克', aliases: ['Mozambique'] },
+  { code: 'MM', name: '缅甸', aliases: ['Myanmar', 'Burma'] },
+  { code: 'NA', name: '纳米比亚', aliases: ['Namibia'] },
+  { code: 'NR', name: '瑙鲁', aliases: ['Nauru'] },
+  { code: 'NP', name: '尼泊尔', aliases: ['Nepal'] },
+  { code: 'NL', name: '荷兰', aliases: ['Netherlands', 'Holland'] },
+  { code: 'NZ', name: '新西兰', aliases: ['New Zealand'] },
+  { code: 'NI', name: '尼加拉瓜', aliases: ['Nicaragua'] },
+  { code: 'NE', name: '尼日尔', aliases: ['Niger'] },
+  { code: 'MK', name: '北马其顿', aliases: ['North Macedonia'] },
+  { code: 'NO', name: '挪威', aliases: ['Norway'] },
+  { code: 'OM', name: '阿曼', aliases: ['Oman'] },
+  { code: 'PK', name: '巴基斯坦', aliases: ['Pakistan'] },
+  { code: 'PW', name: '帕劳', aliases: ['Palau'] },
+  { code: 'PS', name: '巴勒斯坦', aliases: ['Palestine'] },
+  { code: 'PA', name: '巴拿马', aliases: ['Panama'] },
+  { code: 'PG', name: '巴布亚新几内亚', aliases: ['Papua New Guinea'] },
+  { code: 'PY', name: '巴拉圭', aliases: ['Paraguay'] },
+  { code: 'PE', name: '秘鲁', aliases: ['Peru'] },
+  { code: 'PL', name: '波兰', aliases: ['Poland'] },
+  { code: 'PT', name: '葡萄牙', aliases: ['Portugal'] },
+  { code: 'QA', name: '卡塔尔', aliases: ['Qatar'] },
+  { code: 'RO', name: '罗马尼亚', aliases: ['Romania'] },
+  { code: 'RW', name: '卢旺达', aliases: ['Rwanda'] },
+  { code: 'KN', name: '圣基茨和尼维斯', aliases: ['Saint Kitts and Nevis'] },
+  { code: 'LC', name: '圣卢西亚', aliases: ['Saint Lucia'] },
+  { code: 'VC', name: '圣文森特和格林纳丁斯', aliases: ['Saint Vincent and the Grenadines'] },
+  { code: 'WS', name: '萨摩亚', aliases: ['Samoa'] },
+  { code: 'SM', name: '圣马力诺', aliases: ['San Marino'] },
+  { code: 'ST', name: '圣多美和普林西比', aliases: ['Sao Tome and Principe'] },
+  { code: 'SN', name: '塞内加尔', aliases: ['Senegal'] },
+  { code: 'RS', name: '塞尔维亚', aliases: ['Serbia'] },
+  { code: 'SC', name: '塞舌尔', aliases: ['Seychelles'] },
+  { code: 'SL', name: '塞拉利昂', aliases: ['Sierra Leone'] },
+  { code: 'SK', name: '斯洛伐克', aliases: ['Slovakia'] },
+  { code: 'SI', name: '斯洛文尼亚', aliases: ['Slovenia'] },
+  { code: 'SB', name: '所罗门群岛', aliases: ['Solomon Islands'] },
+  { code: 'SO', name: '索马里', aliases: ['Somalia'] },
+  { code: 'SS', name: '南苏丹', aliases: ['South Sudan'] },
+  { code: 'LK', name: '斯里兰卡', aliases: ['Sri Lanka'] },
+  { code: 'SD', name: '苏丹', aliases: ['Sudan'] },
+  { code: 'SR', name: '苏里南', aliases: ['Suriname'] },
+  { code: 'SE', name: '瑞典', aliases: ['Sweden'] },
+  { code: 'CH', name: '瑞士', aliases: ['Switzerland'] },
+  { code: 'SY', name: '叙利亚', aliases: ['Syria'] },
+  { code: 'TJ', name: '塔吉克斯坦', aliases: ['Tajikistan'] },
+  { code: 'TZ', name: '坦桑尼亚', aliases: ['Tanzania'] },
+  { code: 'TL', name: '东帝汶', aliases: ['Timor-Leste', 'East Timor'] },
+  { code: 'TG', name: '多哥', aliases: ['Togo'] },
+  { code: 'TO', name: '汤加', aliases: ['Tonga'] },
+  { code: 'TT', name: '特立尼达和多巴哥', aliases: ['Trinidad and Tobago'] },
+  { code: 'TN', name: '突尼斯', aliases: ['Tunisia'] },
+  { code: 'TM', name: '土库曼斯坦', aliases: ['Turkmenistan'] },
+  { code: 'TV', name: '图瓦卢', aliases: ['Tuvalu'] },
+  { code: 'UG', name: '乌干达', aliases: ['Uganda'] },
+  { code: 'UA', name: '乌克兰', aliases: ['Ukraine'] },
+  { code: 'UY', name: '乌拉圭', aliases: ['Uruguay'] },
+  { code: 'UZ', name: '乌兹别克斯坦', aliases: ['Uzbekistan'] },
+  { code: 'VU', name: '瓦努阿图', aliases: ['Vanuatu'] },
+  { code: 'VA', name: '梵蒂冈', aliases: ['Vatican City'] },
+  { code: 'VE', name: '委内瑞拉', aliases: ['Venezuela'] },
+  { code: 'YE', name: '也门', aliases: ['Yemen'] },
+  { code: 'ZM', name: '赞比亚', aliases: ['Zambia'] },
+  { code: 'ZW', name: '津巴布韦', aliases: ['Zimbabwe'] },
 ];
 
 const WORLD_COUNTRY_LOOKUP = (() => {
@@ -1620,7 +1786,7 @@ export function ForeignTradeCRM() {
           if (c.id !== editingCustomer.id) return c;
           const updated = {
             ...c,
-            customerCode: c.customerCode,
+            customerCode: String(formState.customerCode || '').trim() || c.customerCode,
             companyName: formState.companyName,
             contactName: formState.contactName,
             jobTitle: formState.jobTitle,
@@ -1644,9 +1810,12 @@ export function ForeignTradeCRM() {
           return updated;
         })
       );
+      if (formState.customerCode && formState.customerCode.trim()) {
+        setUsedCodesHistory((prev) => Array.from(new Set([...prev, formState.customerCode.trim().toUpperCase()])));
+      }
       setEditingCustomer(null);
       setIsCustomerModalOpen(false);
-      showToast('已更新客户档案（原客户编号保持不变）');
+      showToast('已更新客户档案');
       return;
     }
 
@@ -1658,10 +1827,11 @@ export function ForeignTradeCRM() {
       codeRules.digits,
       allocatedSet
     );
+    const finalCustomerCode = String(formState.customerCode || '').trim() || allocation.code;
 
     const newCustomer = {
       id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      customerCode: allocation.code,
+      customerCode: finalCustomerCode,
       companyName: formState.companyName,
       contactName: formState.contactName,
       jobTitle: formState.jobTitle,
@@ -1688,7 +1858,7 @@ export function ForeignTradeCRM() {
 
     setCustomers((prev) => [newCustomer, ...prev]);
     if (supabaseConfig.enabled) upsertCustomerToCloud(newCustomer);
-    setUsedCodesHistory((prev) => Array.from(new Set([...prev, allocation.code.toUpperCase()])));
+    setUsedCodesHistory((prev) => Array.from(new Set([...prev, finalCustomerCode.toUpperCase()])));
 
     if (resolved.matchedRule) {
       setCodeRules((prev) => ({
@@ -1715,7 +1885,7 @@ export function ForeignTradeCRM() {
     }
 
     setIsCustomerModalOpen(false);
-    showToast(`已创建客户并分配编号 ${allocation.code}`);
+    showToast(`已创建客户并分配编号 ${finalCustomerCode}`);
   };
 
   const handleDeleteCustomer = (customer) => {
@@ -1742,6 +1912,9 @@ export function ForeignTradeCRM() {
     });
   };
 
+  const sortFollowupsDesc = (list = []) =>
+    [...list].sort((a, b) => String(b?.date || '').localeCompare(String(a?.date || '')));
+
   const handleAddFollowup = (customerId, { followupDateTime, method, stageAfter, summary, nextDate }) => {
     const displayDate = followupDateTime ? followupDateTime.replace('T', ' ') : `${getTodayStr()} 09:00`;
     const newEntry = {
@@ -1756,12 +1929,14 @@ export function ForeignTradeCRM() {
     setCustomers((prev) =>
       prev.map((c) => {
         if (c.id !== customerId) return c;
+        const sortedFollowups = sortFollowupsDesc([newEntry, ...(c.followups || [])]);
+        const latestDate = sortedFollowups[0]?.date?.slice(0, 10) || (followupDateTime || getTodayStr()).slice(0, 10);
         const updated = {
           ...c,
           stage: stageAfter || c.stage,
-          lastContact: (followupDateTime || getTodayStr()).slice(0, 10),
+          lastContact: latestDate,
           nextFollowup: nextDate !== undefined ? nextDate : c.nextFollowup,
-          followups: [newEntry, ...(c.followups || [])],
+          followups: sortedFollowups,
         };
         if (supabaseConfig.enabled) upsertCustomerToCloud(updated);
         if (selectedCustomerDrawer?.id === customerId) {
@@ -1771,6 +1946,61 @@ export function ForeignTradeCRM() {
       })
     );
     showToast('已保存跟进记录');
+  };
+
+  const handleUpdateFollowup = (customerId, entryId, { followupDateTime, method, stageAfter, summary, nextDate }) => {
+    const displayDate = followupDateTime ? followupDateTime.replace('T', ' ') : `${getTodayStr()} 09:00`;
+    setCustomers((prev) =>
+      prev.map((c) => {
+        if (c.id !== customerId) return c;
+        const nextList = (c.followups || []).map((item) =>
+          item.id === entryId
+            ? {
+                ...item,
+                date: displayDate,
+                method,
+                stageAfter,
+                summary: summary.trim(),
+                nextDate: nextDate || '',
+              }
+            : item
+        );
+        const sortedFollowups = sortFollowupsDesc(nextList);
+        const latestDate = sortedFollowups[0]?.date?.slice(0, 10) || c.lastContact;
+        const updated = {
+          ...c,
+          lastContact: latestDate,
+          followups: sortedFollowups,
+        };
+        if (supabaseConfig.enabled) upsertCustomerToCloud(updated);
+        if (selectedCustomerDrawer?.id === customerId) {
+          setSelectedCustomerDrawer(updated);
+        }
+        return updated;
+      })
+    );
+    showToast('已更新跟进记录');
+  };
+
+  const handleDeleteFollowup = (customerId, entryId) => {
+    setCustomers((prev) =>
+      prev.map((c) => {
+        if (c.id !== customerId) return c;
+        const sortedFollowups = sortFollowupsDesc((c.followups || []).filter((item) => item.id !== entryId));
+        const latestDate = sortedFollowups[0]?.date?.slice(0, 10) || c.createdAt || getTodayStr();
+        const updated = {
+          ...c,
+          lastContact: latestDate,
+          followups: sortedFollowups,
+        };
+        if (supabaseConfig.enabled) upsertCustomerToCloud(updated);
+        if (selectedCustomerDrawer?.id === customerId) {
+          setSelectedCustomerDrawer(updated);
+        }
+        return updated;
+      })
+    );
+    showToast('已删除该条跟进记录');
   };
 
   const handleTransferSubmit = (customer, targetMemberId, reason) => {
@@ -2412,6 +2642,8 @@ export function ForeignTradeCRM() {
           onWhatsApp={handleWhatsAppContact}
           onTransfer={(c) => setTransferModalCustomer(c)}
           onAddFollowup={handleAddFollowup}
+          onUpdateFollowup={handleUpdateFollowup}
+          onDeleteFollowup={handleDeleteFollowup}
         />
       )}
 
@@ -3501,6 +3733,7 @@ function CustomerFormModal({
   const [formState, setFormState] = useState(() => {
     if (customer) {
       return {
+        customerCode: customer.customerCode || '',
         companyName: customer.companyName || '',
         contactName: customer.contactName || '',
         jobTitle: customer.jobTitle || '',
@@ -3523,6 +3756,7 @@ function CustomerFormModal({
       };
     }
     return {
+      customerCode: '',
       companyName: '',
       contactName: '',
       jobTitle: '',
@@ -3542,12 +3776,20 @@ function CustomerFormModal({
     };
   });
 
-  const codePreview = useMemo(() => {
-    if (isEditing) return customer?.customerCode || '-';
+  const [isCodeManuallyEdited, setIsCodeManuallyEdited] = useState(false);
+
+  const autoGeneratedCode = useMemo(() => {
+    if (isEditing) return customer?.customerCode || '';
     const allocatedSet = getAllAllocatedCodes(existingCustomers, usedCodesHistory);
     const resolved = resolveCountryRule(formState.country, codeRules);
     return findNextAvailableCode(resolved.code, resolved.nextSeq, codeRules.digits, allocatedSet).code;
   }, [isEditing, customer, formState.country, codeRules, existingCustomers, usedCodesHistory]);
+
+  useEffect(() => {
+    if (!isEditing && !isCodeManuallyEdited) {
+      setFormState((prev) => ({ ...prev, customerCode: autoGeneratedCode }));
+    }
+  }, [isEditing, isCodeManuallyEdited, autoGeneratedCode]);
 
   const liveScore = useMemo(
     () => computeScoreFromSelections(formState.scoringSelections, scoringDimensions),
@@ -3592,9 +3834,6 @@ function CustomerFormModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!formState.companyName.trim() && !formState.contactName.trim()) {
-      return;
-    }
     onSave(formState);
   };
 
@@ -3627,22 +3866,25 @@ function CustomerFormModal({
       case 'customerCode':
         return (
           <div key="customerCode">
-            <label className="block font-medium text-stone-700 mb-1">客户编号（自动生成）</label>
+            <label className="block font-medium text-stone-700 mb-1">客户编号（可编辑）</label>
             <input
               type="text"
-              readOnly
-              value={codePreview}
-              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-stone-100 text-stone-700 font-mono font-semibold"
+              value={formState.customerCode}
+              onChange={(e) => {
+                setIsCodeManuallyEdited(true);
+                setFormState((prev) => ({ ...prev, customerCode: e.target.value }));
+              }}
+              placeholder={autoGeneratedCode || '自动生成'}
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white text-stone-800 font-mono font-semibold"
             />
           </div>
         );
       case 'companyName':
         return (
           <div key="companyName">
-            <label className="block font-medium text-stone-700 mb-1">客户公司名称 *</label>
+            <label className="block font-medium text-stone-700 mb-1">客户公司名称</label>
             <input
               type="text"
-              required
               value={formState.companyName}
               onChange={(e) => setFormState((prev) => ({ ...prev, companyName: e.target.value }))}
               placeholder="例如：Global Steel Co."
@@ -3935,7 +4177,7 @@ function CustomerFormModal({
 
 function CustomerDetailDrawer({
   customer,
-  followupMethods,
+  followupMethods = FOLLOWUP_METHODS,
   onAddFollowupMethod,
   onClose,
   onEdit,
@@ -3943,6 +4185,8 @@ function CustomerDetailDrawer({
   onWhatsApp,
   onTransfer,
   onAddFollowup,
+  onUpdateFollowup,
+  onDeleteFollowup,
 }) {
   const [followupDateTime, setFollowupDateTime] = useState(getCurrentDateTimeLocalStr());
   const [method, setMethod] = useState(followupMethods?.[0] || FOLLOWUP_METHODS[0]);
@@ -3951,6 +4195,44 @@ function CustomerDetailDrawer({
   const [nextDate, setNextDate] = useState(customer?.nextFollowup || getOffsetDateStr(2));
   const [isAddingMethod, setIsAddingMethod] = useState(false);
   const [customMethodInput, setCustomMethodInput] = useState('');
+  const [followupSortOrder, setFollowupSortOrder] = useState('desc');
+  const [editingFollowupId, setEditingFollowupId] = useState(null);
+  const [editFollowupDraft, setEditFollowupDraft] = useState({
+    followupDateTime: '',
+    method: '',
+    stageAfter: '',
+    summary: '',
+    nextDate: '',
+  });
+  const [deletingFollowupId, setDeletingFollowupId] = useState(null);
+
+  const sortedFollowups = useMemo(() => {
+    const list = [...(customer?.followups || [])];
+    list.sort((a, b) => {
+      const da = String(a?.date || '');
+      const db = String(b?.date || '');
+      return followupSortOrder === 'asc' ? da.localeCompare(db) : db.localeCompare(da);
+    });
+    return list;
+  }, [customer?.followups, followupSortOrder]);
+
+  const startEditFollowup = (item) => {
+    const rawDate = String(item.date || '').trim();
+    const dtVal = rawDate.includes(' ')
+      ? rawDate.replace(' ', 'T').slice(0, 16)
+      : rawDate.includes('T')
+      ? rawDate.slice(0, 16)
+      : `${rawDate || getTodayStr()}T09:00`;
+    setEditingFollowupId(item.id);
+    setDeletingFollowupId(null);
+    setEditFollowupDraft({
+      followupDateTime: dtVal,
+      method: item.method || followupMethods[0] || FOLLOWUP_METHODS[0],
+      stageAfter: item.stageAfter || customer?.stage || STAGES[0].id,
+      summary: item.summary || '',
+      nextDate: item.nextDate || '',
+    });
+  };
 
   useEffect(() => {
     setStageAfter(customer?.stage || STAGES[0].id);
@@ -4195,37 +4477,183 @@ function CustomerDetailDrawer({
           </form>
 
           <div className="space-y-2.5">
-            <h4 className="font-bold text-stone-900">
-              历史跟进记录（{(customer.followups || []).length}）
-            </h4>
-            {(customer.followups || []).length === 0 ? (
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-bold text-stone-900">
+                历史跟进记录（{sortedFollowups.length}）
+              </h4>
+              {sortedFollowups.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setFollowupSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+                  className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-100 text-[11px] text-stone-600 font-medium"
+                >
+                  {followupSortOrder === 'desc' ? '按时间：最新在前' : '按时间：最早在前'}
+                </button>
+              )}
+            </div>
+            {sortedFollowups.length === 0 ? (
               <div className="py-6 text-center text-stone-400">暂无跟进记录</div>
             ) : (
-              (customer.followups || []).map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3.5 rounded-xl border border-stone-200/80 bg-stone-50/50 space-y-1.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-stone-800">{item.method}</span>
-                      {item.stageAfter && (
-                        <span className="px-1.5 py-0.5 rounded bg-stone-200/70 text-stone-700">
-                          {item.stageAfter}
-                        </span>
-                      )}
+              sortedFollowups.map((item) =>
+                editingFollowupId === item.id ? (
+                  <div
+                    key={item.id}
+                    className="p-3.5 rounded-xl border border-stone-300 bg-white space-y-2.5 shadow-sm"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-stone-500 mb-1">跟进时间</label>
+                        <input
+                          type="datetime-local"
+                          value={editFollowupDraft.followupDateTime}
+                          onChange={(e) =>
+                            setEditFollowupDraft((prev) => ({ ...prev, followupDateTime: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1.5 border border-stone-200 rounded-lg bg-stone-50 font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-stone-500 mb-1">沟通方式</label>
+                        <select
+                          value={editFollowupDraft.method}
+                          onChange={(e) =>
+                            setEditFollowupDraft((prev) => ({ ...prev, method: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1.5 border border-stone-200 rounded-lg bg-white text-xs"
+                        >
+                          {Array.from(new Set([...followupMethods, editFollowupDraft.method].filter(Boolean))).map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-stone-500 mb-1">跟进阶段</label>
+                        <select
+                          value={editFollowupDraft.stageAfter}
+                          onChange={(e) =>
+                            setEditFollowupDraft((prev) => ({ ...prev, stageAfter: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1.5 border border-stone-200 rounded-lg bg-white text-xs"
+                        >
+                          {STAGES.map((st) => (
+                            <option key={st.id} value={st.id}>
+                              {st.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-stone-500 mb-1">下次跟进日期</label>
+                        <input
+                          type="date"
+                          value={editFollowupDraft.nextDate}
+                          onChange={(e) =>
+                            setEditFollowupDraft((prev) => ({ ...prev, nextDate: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1.5 border border-stone-200 rounded-lg bg-white text-xs"
+                        />
+                      </div>
                     </div>
-                    <span className="font-mono">{item.date}</span>
+                    <div>
+                      <label className="block text-[11px] text-stone-500 mb-1">沟通记录</label>
+                      <textarea
+                        rows={3}
+                        value={editFollowupDraft.summary}
+                        onChange={(e) =>
+                          setEditFollowupDraft((prev) => ({ ...prev, summary: e.target.value }))
+                        }
+                        className="w-full p-2.5 border border-stone-200 rounded-lg bg-white text-xs"
+                      />
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingFollowupId(null)}
+                        className="px-3 py-1 rounded-lg text-stone-600 hover:bg-stone-100 text-xs"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!editFollowupDraft.summary.trim()) return;
+                          onUpdateFollowup?.(customer.id, item.id, editFollowupDraft);
+                          setEditingFollowupId(null);
+                        }}
+                        className="px-3 py-1 rounded-lg bg-stone-800 hover:bg-stone-900 text-white font-semibold text-xs"
+                      >
+                        保存修改
+                      </button>
+                    </div>
                   </div>
-                  <p className="text-stone-700 leading-relaxed">{item.summary}</p>
-                  {item.nextDate && (
-                    <div className="text-[11px] text-stone-500 flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
-                      <span>下次跟进：{item.nextDate}</span>
+                ) : (
+                  <div
+                    key={item.id}
+                    className="p-3.5 rounded-xl border border-stone-200/80 bg-stone-50/50 space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-stone-800">{item.method}</span>
+                        {item.stageAfter && (
+                          <span className="px-1.5 py-0.5 rounded bg-stone-200/70 text-stone-700">
+                            {item.stageAfter}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono">{item.date}</span>
+                        <button
+                          type="button"
+                          onClick={() => startEditFollowup(item)}
+                          className="p-1 rounded hover:bg-stone-200/70 text-stone-500 hover:text-stone-800"
+                          title="编辑该条跟进记录"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                        </button>
+                        {deletingFollowupId === item.id ? (
+                          <span className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteFollowup?.(customer.id, item.id);
+                                setDeletingFollowupId(null);
+                              }}
+                              className="text-rose-700 font-semibold hover:underline"
+                            >
+                              确认删除
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeletingFollowupId(null)}
+                              className="text-stone-500 hover:underline"
+                            >
+                              取消
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setDeletingFollowupId(item.id)}
+                            className="p-1 rounded hover:bg-rose-50 text-stone-400 hover:text-rose-600"
+                            title="删除该条跟进记录"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </div>
-              ))
+                    <p className="text-stone-700 leading-relaxed">{item.summary}</p>
+                    {item.nextDate && (
+                      <div className="text-[11px] text-stone-500 flex items-center gap-1">
+                        <Calendar className="w-3 h-3" />
+                        <span>下次跟进：{item.nextDate}</span>
+                      </div>
+                    )}
+                  </div>
+                )
+              )
             )}
           </div>
         </div>
