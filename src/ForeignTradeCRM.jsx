@@ -525,6 +525,35 @@ function getCurrentDateTimeLocalStr() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function getCustomerCreatedDateStr(customer) {
+  if (!customer) return '';
+  const direct = String(customer.createdAt || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(direct)) {
+    return direct.slice(0, 10);
+  }
+  const idMatch = String(customer.id || '').match(/(\d{13})/);
+  if (idMatch) {
+    const ts = Number(idMatch[1]);
+    if (Number.isFinite(ts) && ts > 946684800000 && ts < 4102444800000) {
+      const d = new Date(ts);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+  }
+  if (Array.isArray(customer.followups) && customer.followups.length > 0) {
+    const dates = customer.followups
+      .map((f) => String(f?.date || '').trim().slice(0, 10))
+      .filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s))
+      .sort();
+    if (dates.length > 0) return dates[0];
+  }
+  const lastContact = String(customer.lastContact || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(lastContact)) {
+    return lastContact.slice(0, 10);
+  }
+  return '';
+}
+
 // ============================================================================
 // 2. 评分与评级计算引擎
 // ============================================================================
@@ -1108,6 +1137,7 @@ export function ForeignTradeCRM() {
   const [filterSource, setFilterSource] = useState('ALL');
   const [filterFollowup, setFilterFollowup] = useState('ALL');
   const [filterOwner, setFilterOwner] = useState('ALL');
+  const [filterCreatedDate, setFilterCreatedDate] = useState('');
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [selectedCustomerDrawer, setSelectedCustomerDrawer] = useState(null);
@@ -1640,6 +1670,10 @@ export function ForeignTradeCRM() {
       if (filterStage !== 'ALL' && c.stage !== filterStage) return false;
       if (filterSource !== 'ALL' && (c.source || SOURCES[0]) !== filterSource) return false;
       if (isAdmin && filterOwner !== 'ALL' && c.ownerId !== filterOwner) return false;
+      if (filterCreatedDate) {
+        const createdDate = getCustomerCreatedDateStr(c);
+        if (!createdDate.startsWith(filterCreatedDate)) return false;
+      }
 
       if (filterFollowup !== 'ALL') {
         const st = getFollowupStatus(c.nextFollowup, c.stage);
@@ -1678,6 +1712,7 @@ export function ForeignTradeCRM() {
     filterSource,
     filterOwner,
     filterFollowup,
+    filterCreatedDate,
     searchQuery,
     isAdmin,
   ]);
@@ -1793,6 +1828,7 @@ export function ForeignTradeCRM() {
       scoringSelections: formState.scoringSelections,
       ownerId: currentProfile.id,
       ownerName: currentProfile.name,
+      createdAt: getTodayStr(),
       lastContact: getTodayStr(),
       nextFollowup: formState.nextFollowup || getOffsetDateStr(2),
       notes: formState.notes,
@@ -1988,6 +2024,10 @@ export function ForeignTradeCRM() {
 
         const rawScore = Number(row['客户评分'] || row.score || 60);
         const safeScore = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, rawScore)) : 60;
+        const rawCreatedAt = String(row['建档日期'] || row['录入日期'] || row.createdAt || '').trim();
+        const createdAt = /^\d{4}-\d{2}-\d{2}/.test(rawCreatedAt)
+          ? rawCreatedAt.slice(0, 10)
+          : getTodayStr();
 
         return {
           id: `cust_imp_${Date.now()}_${idx}`,
@@ -2007,6 +2047,7 @@ export function ForeignTradeCRM() {
           scoringSelections: getDefaultSelectionsForDimensions(scoringDimensions),
           ownerId: currentProfile.id,
           ownerName: currentProfile.name,
+          createdAt,
           lastContact: getTodayStr(),
           nextFollowup: String(row['下次跟进日期'] || row.nextFollowup || getOffsetDateStr(2)).trim(),
           notes: String(row['备注'] || row.notes || '').trim(),
@@ -2371,6 +2412,7 @@ export function ForeignTradeCRM() {
           {activeTab === 'dashboard' && (
             <DashboardView
               stats={dashboardStats}
+              visibleCustomers={visibleCustomers}
               dailyTasks={dailyTasks}
               upcoming3Tasks={upcoming3Tasks}
               isAdmin={isAdmin}
@@ -2380,10 +2422,11 @@ export function ForeignTradeCRM() {
               onOpenCustomer={(c) => setSelectedCustomerDrawer(c)}
               onWhatsApp={handleWhatsAppContact}
               onSnooze={handleSnoozeFollowup}
-              onNavigateCustomers={(followupFilter, stageFilter, tierFilter) => {
+              onNavigateCustomers={(followupFilter, stageFilter, tierFilter, createdDateFilter = '') => {
                 setFilterFollowup(followupFilter);
                 setFilterStage(stageFilter);
                 setFilterTier(tierFilter);
+                setFilterCreatedDate(createdDateFilter);
                 setActiveTab('customers');
               }}
             />
@@ -2407,6 +2450,8 @@ export function ForeignTradeCRM() {
               setFilterFollowup={setFilterFollowup}
               filterOwner={filterOwner}
               setFilterOwner={setFilterOwner}
+              filterCreatedDate={filterCreatedDate}
+              setFilterCreatedDate={setFilterCreatedDate}
               onOpenDrawer={(c) => setSelectedCustomerDrawer(c)}
               onEditCustomer={(c) => {
                 setEditingCustomer(c);
@@ -2641,6 +2686,7 @@ export function ForeignTradeCRM() {
 
 function DashboardView({
   stats,
+  visibleCustomers = [],
   dailyTasks,
   upcoming3Tasks,
   isAdmin,
@@ -2652,6 +2698,51 @@ function DashboardView({
   onSnooze,
   onNavigateCustomers,
 }) {
+  const todayStr = getTodayStr();
+  const currentMonthStr = todayStr.slice(0, 7);
+  const [selectedGrowthMonth, setSelectedGrowthMonth] = useState(currentMonthStr);
+
+  const growthStats = useMemo(() => {
+    const monthSet = new Set([currentMonthStr]);
+    const byMonth = {};
+    const byDay = {};
+    let todayNewCount = 0;
+
+    (visibleCustomers || []).forEach((c) => {
+      const createdDate = getCustomerCreatedDateStr(c);
+      if (!createdDate) return;
+      const monthKey = createdDate.slice(0, 7);
+      monthSet.add(monthKey);
+      byMonth[monthKey] = (byMonth[monthKey] || 0) + 1;
+      byDay[createdDate] = (byDay[createdDate] || 0) + 1;
+      if (createdDate === todayStr) {
+        todayNewCount += 1;
+      }
+    });
+
+    const availableMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+    const activeMonth = availableMonths.includes(selectedGrowthMonth)
+      ? selectedGrowthMonth
+      : currentMonthStr;
+
+    const dailyBreakdown = Object.entries(byDay)
+      .filter(([day]) => day.startsWith(activeMonth))
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([date, count]) => ({ date, count }));
+
+    const maxDailyCount = dailyBreakdown.reduce((max, item) => Math.max(max, item.count), 1);
+
+    return {
+      todayNewCount,
+      currentMonthCount: byMonth[currentMonthStr] || 0,
+      selectedMonthCount: byMonth[activeMonth] || 0,
+      availableMonths,
+      activeMonth,
+      dailyBreakdown,
+      maxDailyCount,
+    };
+  }, [visibleCustomers, currentMonthStr, todayStr, selectedGrowthMonth]);
+
   return (
     <div className="space-y-4">
       <div className="bg-white rounded-2xl border border-stone-200/90 p-4 flex flex-wrap items-center justify-between gap-3">
@@ -2715,6 +2806,85 @@ function DashboardView({
           <div className="text-2xl font-bold text-stone-900 mt-1">{stats.upcoming3}</div>
           <div className="text-[11px] text-stone-400 mt-1">提前准备沟通要点</div>
         </button>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-stone-200/90 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-stone-900">新增客户统计（按月 / 按日）</h3>
+            <p className="text-[11px] text-stone-500 mt-0.5">
+              今日新增{' '}
+              <button
+                type="button"
+                onClick={() => onNavigateCustomers('ALL', 'ALL', 'ALL', todayStr)}
+                className="font-bold text-stone-900 underline"
+              >
+                {growthStats.todayNewCount}
+              </button>{' '}
+              位 · 本月（{currentMonthStr}）累计新增{' '}
+              <button
+                type="button"
+                onClick={() => onNavigateCustomers('ALL', 'ALL', 'ALL', currentMonthStr)}
+                className="font-bold text-stone-900 underline"
+              >
+                {growthStats.currentMonthCount}
+              </button>{' '}
+              位
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-stone-500">查看月份：</span>
+            <select
+              value={growthStats.activeMonth}
+              onChange={(e) => setSelectedGrowthMonth(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-stone-800 font-medium"
+            >
+              {growthStats.availableMonths.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => onNavigateCustomers('ALL', 'ALL', 'ALL', growthStats.activeMonth)}
+              className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-100 text-stone-700 font-medium"
+            >
+              该月共 {growthStats.selectedMonthCount} 位
+            </button>
+          </div>
+        </div>
+
+        {growthStats.dailyBreakdown.length === 0 ? (
+          <div className="py-5 text-center text-xs text-stone-400 bg-stone-50/60 rounded-xl border border-stone-100">
+            {growthStats.activeMonth} 暂无新增客户记录
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+            {growthStats.dailyBreakdown.map((item) => (
+              <button
+                key={item.date}
+                type="button"
+                onClick={() => onNavigateCustomers('ALL', 'ALL', 'ALL', item.date)}
+                className="text-left p-2.5 rounded-xl border border-stone-200/80 bg-stone-50/60 hover:bg-stone-100/80 hover:border-stone-300 transition-colors"
+                title={`点击查看 ${item.date} 新增的 ${item.count} 位客户`}
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono text-stone-600">{item.date.slice(5)}</span>
+                  <span className="font-bold text-stone-900">+{item.count}</span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full bg-stone-200/80 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-stone-800 rounded-full"
+                    style={{
+                      width: `${Math.max(15, Math.round((item.count / growthStats.maxDailyCount) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -2853,6 +3023,8 @@ function CustomersView({
   setFilterFollowup,
   filterOwner,
   setFilterOwner,
+  filterCreatedDate,
+  setFilterCreatedDate,
   onOpenDrawer,
   onEditCustomer,
   onDeleteCustomer,
@@ -2945,2232 +3117,15 @@ function CustomersView({
               ))}
             </select>
           )}
-        </div>
-      </div>
 
-      {customers.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-stone-200/90 py-14 text-center text-xs text-stone-400">
-          没有符合当前筛选条件的客户
-        </div>
-      ) : (
-        <div className="bg-white rounded-2xl border border-stone-200/90 overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs min-w-[780px]">
-            <thead>
-              <tr className="border-b border-stone-100 bg-stone-50/80 text-stone-500">
-                <th className="py-3 px-4 font-semibold">编号</th>
-                <th className="py-3 px-4 font-semibold">客户公司 / 联系人</th>
-                <th className="py-3 px-4 font-semibold">国家 / 意向产品</th>
-                <th className="py-3 px-4 font-semibold">阶段 / 评级</th>
-                <th className="py-3 px-4 font-semibold">下次跟进</th>
-                <th className="py-3 px-4 font-semibold">归属</th>
-                <th className="py-3 px-4 font-semibold text-right">操作</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100">
-              {customers.map((c) => (
-                <tr key={c.id} className="hover:bg-stone-50/70">
-                  <td className="py-3 px-4 font-mono font-semibold text-stone-700 whitespace-nowrap">
-                    {c.customerCode || '—'}
-                  </td>
-                  <td className="py-3 px-4">
-                    <button
-                      type="button"
-                      onClick={() => onOpenDrawer(c)}
-                      className="font-semibold text-stone-900 hover:underline text-left block"
-                    >
-                      {c.companyName || '未填写公司'}
-                    </button>
-                    <div className="text-stone-500 mt-0.5">{c.contactName || '未填写联系人'}</div>
-                  </td>
-                  <td className="py-3 px-4">
-                    <div className="text-stone-800">{c.country || '—'}</div>
-                    <div className="text-stone-500 truncate max-w-[220px]">
-                      {c.productInterest || '—'}
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200">
-                        {c.stage}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded font-bold border ${getTierBadgeStyle(c.tier)}`}
-                      >
-                        {c.tier} · {c.score}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-stone-700">
-                    {c.nextFollowup || '—'}
-                  </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-stone-600">{c.ownerName}</td>
-                  <td className="py-3 px-4 whitespace-nowrap text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onWhatsApp(c)}
-                        className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                      >
-                        WA
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onEditCustomer(c)}
-                        className="px-2 py-1 rounded-lg bg-stone-100 text-stone-700 hover:bg-stone-200"
-                      >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onTransfer(c)}
-                        className="px-2 py-1 rounded-lg bg-stone-100 text-stone-700 hover:bg-stone-200"
-                      >
-                        转移
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteCustomer(c)}
-                        className="px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50"
-                      >
-                        删除
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ============================================================================
-// 视图 3：Excel 导入导出
-// ============================================================================
-
-function ExcelCenterView({ customers, currentProfile, xlsxReady, onImportRows, showToast }) {
-  const fileInputRef = useRef(null);
-
-  const buildExportRows = () =>
-    customers.map((c) => ({
-      客户编号: c.customerCode || '',
-      公司名称: c.companyName || '',
-      联系人: c.contactName || '',
-      职位: c.jobTitle || '',
-      'WhatsApp / 电话': c.phone || '',
-      邮箱: c.email || '',
-      '国家/地区': c.country || '',
-      意向产品: c.productInterest || '',
-      预估采购数量: c.estimatedQuantity || '',
-      客户来源: c.source || '',
-      跟进阶段: c.stage || '',
-      客户评级: c.tier || '',
-      客户评分: c.score ?? '',
-      下次跟进日期: c.nextFollowup || '',
-      归属人: c.ownerName || '',
-      备注: c.notes || '',
-    }));
-
-  const handleExportExcel = () => {
-    const rows = buildExportRows();
-    const XLSX = window.XLSX;
-    if (XLSX && xlsxReady) {
-      const ws = XLSX.utils.json_to_sheet(rows);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, '客户列表');
-      XLSX.writeFile(wb, `GlobalTradeCRM_客户导出_${getTodayStr()}.xlsx`);
-      showToast(`已导出 ${rows.length} 条客户到 Excel`);
-      return;
-    }
-
-    const headers = Object.keys(rows[0] || { 公司名称: '', 联系人: '', '国家/地区': '' });
-    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
-    const csvContent = [
-      headers.map(escapeCsv).join(','),
-      ...rows.map((r) => headers.map((h) => escapeCsv(r[h])).join(',')),
-    ].join('\n');
-    const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `GlobalTradeCRM_客户导出_${getTodayStr()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast(`已导出 ${rows.length} 条客户表格`);
-  };
-
-  const handleFileChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const XLSX = window.XLSX;
-      if (XLSX && xlsxReady) {
-        const buffer = await file.arrayBuffer();
-        const wb = XLSX.read(buffer, { type: 'array' });
-        const firstSheet = wb.Sheets[wb.SheetNames[0]];
-        const jsonRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
-        onImportRows(jsonRows);
-      } else {
-        const text = await file.text();
-        const lines = text.split(/\r?\n/).filter((l) => l.trim());
-        if (lines.length < 2) {
-          showToast('文件内容为空', 'warning');
-          return;
-        }
-        const splitCsvLine = (line) => {
-          const result = [];
-          let cur = '';
-          let inQuotes = false;
-          for (let i = 0; i < line.length; i++) {
-            const ch = line[i];
-            if (ch === '"') {
-              if (inQuotes && line[i + 1] === '"') {
-                cur += '"';
-                i++;
-              } else {
-                inQuotes = !inQuotes;
-              }
-            } else if (ch === ',' && !inQuotes) {
-              result.push(cur.trim());
-              cur = '';
-            } else {
-              cur += ch;
-            }
-          }
-          result.push(cur.trim());
-          return result;
-        };
-        const headers = splitCsvLine(lines[0]);
-        const rows = lines.slice(1).map((line) => {
-          const vals = splitCsvLine(line);
-          const obj = {};
-          headers.forEach((h, idx) => {
-            obj[h] = vals[idx] ?? '';
-          });
-          return obj;
-        });
-        onImportRows(rows);
-      }
-    } catch (err) {
-      console.error('导入表格失败:', err);
-      showToast('无法解析该表格文件', 'error');
-    } finally {
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  };
-
-  return (
-    <div className="bg-white rounded-2xl border border-stone-200/90 p-5 space-y-4">
-      <div>
-        <h2 className="text-base font-bold text-stone-900">Excel 导入与导出</h2>
-        <p className="text-xs text-stone-500 mt-0.5">
-          支持导出当前可见客户（共 {customers.length} 条），或导入表格批量建档（默认归属：{currentProfile?.name}）
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={handleExportExcel}
-          className="px-4 py-2 rounded-xl text-xs font-semibold bg-stone-800 hover:bg-stone-900 text-white flex items-center gap-1.5"
-        >
-          <Download className="w-4 h-4" />
-          <span>导出当前客户表格</span>
-        </button>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".xlsx,.xls,.csv"
-          onChange={handleFileChange}
-          className="hidden"
-        />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="px-4 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 flex items-center gap-1.5"
-        >
-          <Upload className="w-4 h-4" />
-          <span>导入 Excel / CSV 客户</span>
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// 视图 4：团队成员与归属转移审批
-// ============================================================================
-
-function PermissionsCenterView({
-  isAdmin,
-  currentProfile,
-  teamMembers,
-  customers,
-  transferRequests,
-  onApprove,
-  onReject,
-  onSwitchUser,
-  onOpenRegister,
-}) {
-  return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-2xl border border-stone-200/90 p-4 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-bold text-stone-900">团队成员与归属审批</h2>
-          <p className="text-xs text-stone-500">
-            当前视角：{currentProfile?.name}（{getRoleLabel(currentProfile?.role)}）
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onOpenRegister}
-          className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-stone-800 hover:bg-stone-900 text-white"
-        >
-          管理成员与模板
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-2xl border border-stone-200/90 p-4 space-y-2.5">
-          <h3 className="text-sm font-bold text-stone-900">团队成员</h3>
-          {teamMembers.map((m) => {
-            const count = customers.filter((c) => c.ownerId === m.id).length;
-            return (
-              <div
-                key={m.id}
-                className="p-3 rounded-xl border border-stone-200/80 flex items-center justify-between gap-2 text-xs"
-              >
-                <div>
-                  <div className="font-semibold text-stone-900">
-                    {m.name} ·{' '}
-                    <span className="text-stone-500 font-normal">{getRoleLabel(m.role)}</span>
-                  </div>
-                  <div className="text-stone-500 mt-0.5">
-                    {m.region ? `${m.region} · ` : ''}在册客户 {count} 位
-                  </div>
-                </div>
-                {m.id !== currentProfile?.id && (
-                  <button
-                    type="button"
-                    onClick={() => onSwitchUser(m.id)}
-                    className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-medium"
-                  >
-                    切换
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="bg-white rounded-2xl border border-stone-200/90 p-4 space-y-2.5">
-          <h3 className="text-sm font-bold text-stone-900">归属转移申请记录</h3>
-          {transferRequests.length === 0 ? (
-            <div className="py-8 text-center text-xs text-stone-400">暂无归属转移申请</div>
-          ) : (
-            <div className="space-y-2">
-              {transferRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="p-3 rounded-xl border border-stone-200/80 bg-stone-50/50 text-xs space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-stone-900">{req.customerName}</span>
-                    <span className="px-2 py-0.5 rounded bg-stone-200/80 text-stone-700 font-medium">
-                      {req.status === 'PENDING'
-                        ? '待审批'
-                        : req.status === 'APPROVED'
-                        ? '已通过'
-                        : '已驳回'}
-                    </span>
-                  </div>
-                  <div className="text-stone-600">
-                    {req.fromOwnerName} → {req.toOwnerName}（{req.createdAt}）
-                  </div>
-                  {req.reason && <div className="text-stone-500">说明：{req.reason}</div>}
-                  {isAdmin && req.status === 'PENDING' && (
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => onApprove(req.id)}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-semibold"
-                      >
-                        批准
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onReject(req.id)}
-                        className="px-2.5 py-1 rounded-lg bg-stone-200 text-stone-700 font-semibold"
-                      >
-                        驳回
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// 弹窗 1：新建 / 编辑客户档案
-// ============================================================================
-
-const BUILT_IN_FIELD_DEFAULTS = {
-  customerCode: { label: '客户编号', placeholder: '' },
-  companyName: { label: '客户公司名称', placeholder: '例如：Global Steel Co.' },
-  contactName: { label: '联系人姓名', placeholder: '例如：David Miller' },
-  jobTitle: { label: '联系人职位', placeholder: '例如：采购总监' },
-  phone: { label: 'WhatsApp / 电话', placeholder: '含国家区号，如 +8613800138000' },
-  email: { label: '电子邮箱', placeholder: 'name@company.com' },
-  country: { label: '国家 / 地区', placeholder: '例如：伊朗 / 美国 / 沙特阿拉伯 / 越南 / 阿联酋' },
-  productInterest: { label: '意向产品', placeholder: '例如：全自动成型生产线' },
-  estimatedQuantity: { label: '预估采购数量', placeholder: '例如：2条整线 / 500吨' },
-  source: { label: '客户来源', placeholder: '' },
-  stage: { label: '跟进阶段', placeholder: '' },
-  nextFollowup: { label: '下次跟进日期', placeholder: '' },
-};
-
-function CustomerFormModal({
-  customer,
-  currentProfile,
-  scoringDimensions,
-  codeRules,
-  customFieldsConfig,
-  existingCustomers,
-  usedCodesHistory,
-  zIndexClass = 'z-50',
-  onClose,
-  onSave,
-}) {
-  const buildInitialFormState = () => {
-    const baseSelections = getDefaultSelectionsForDimensions(scoringDimensions);
-    if (customer) {
-      const mergedSelections = {
-        ...baseSelections,
-        ...(customer.scoringSelections || {}),
-      };
-      return {
-        companyName: customer.companyName || '',
-        contactName: customer.contactName || '',
-        jobTitle: customer.jobTitle || '',
-        phone: customer.phone || '',
-        email: customer.email || '',
-        country: customer.country || '',
-        estimatedQuantity: customer.estimatedQuantity || '',
-        productInterest: customer.productInterest || '',
-        source: customer.source || SOURCES[0],
-        stage: customer.stage || STAGES[0].id,
-        nextFollowup: customer.nextFollowup || getOffsetDateStr(2),
-        notes: customer.notes || '',
-        customValues:
-          customer.customValues && typeof customer.customValues === 'object'
-            ? { ...customer.customValues }
-            : {},
-        scoringSelections: mergedSelections,
-        score: computeScoreFromSelections(mergedSelections, scoringDimensions),
-      };
-    }
-
-    return {
-      companyName: '',
-      contactName: '',
-      jobTitle: '',
-      phone: '',
-      email: '',
-      country: '',
-      estimatedQuantity: '',
-      productInterest: '',
-      source: SOURCES[0],
-      stage: STAGES[0].id,
-      nextFollowup: getOffsetDateStr(2),
-      notes: '',
-      customValues: {},
-      scoringSelections: baseSelections,
-      score: computeScoreFromSelections(baseSelections, scoringDimensions),
-    };
-  };
-
-  const [formState, setFormState] = useState(buildInitialFormState);
-
-  const previewCodeInfo = useMemo(() => {
-    if (customer) {
-      return {
-        code: customer.customerCode || '未分配',
-        prefix: sanitizeCountryCode(customer.customerCode?.split('-')?.[0], 'GL'),
-        isLocked: true,
-      };
-    }
-    const allocatedSet = getAllAllocatedCodes(existingCustomers, usedCodesHistory);
-    const resolved = resolveCountryRule(formState.country, codeRules);
-    const nextAlloc = findNextAvailableCode(
-      resolved.code,
-      resolved.nextSeq,
-      codeRules?.digits || 4,
-      allocatedSet
-    );
-    return {
-      code: nextAlloc.code,
-      prefix: resolved.code,
-      isLocked: false,
-    };
-  }, [customer, formState.country, codeRules, existingCustomers, usedCodesHistory]);
-
-  const handleSelectOption = (dimId, optionId) => {
-    setFormState((prev) => {
-      const nextSelections = {
-        ...prev.scoringSelections,
-        [dimId]: optionId,
-      };
-      const nextScore = computeScoreFromSelections(nextSelections, scoringDimensions);
-      return {
-        ...prev,
-        scoringSelections: nextSelections,
-        score: nextScore,
-      };
-    });
-  };
-
-  const resolveFieldMeta = (fieldId) => {
-    const customList = Array.isArray(customFieldsConfig?.customFields)
-      ? customFieldsConfig.customFields
-      : [];
-    const customMatched = customList.find((f) => f.id === fieldId);
-    if (customMatched) {
-      return {
-        id: customMatched.id,
-        isCustom: true,
-        label: customMatched.label,
-        placeholder: customMatched.placeholder || '',
-        hidden: Boolean(customMatched.hidden),
-      };
-    }
-    const builtInDef = BUILT_IN_FIELD_DEFAULTS[fieldId] || {
-      label: fieldId,
-      placeholder: '',
-    };
-    const override = customFieldsConfig?.builtInOverrides?.[fieldId] || {};
-    return {
-      id: fieldId,
-      isCustom: false,
-      label: String(override.label ?? builtInDef.label).trim() || builtInDef.label,
-      placeholder:
-        override.placeholder !== undefined ? String(override.placeholder) : builtInDef.placeholder,
-      hidden: Boolean(override.hidden),
-    };
-  };
-
-  const orderedFieldIds = useMemo(() => {
-    const customIds = (customFieldsConfig?.customFields || []).map((f) => f.id);
-    const allIds = [...DEFAULT_FORM_FIELD_ORDER, ...customIds];
-    const baseOrder = Array.isArray(customFieldsConfig?.fieldOrder)
-      ? customFieldsConfig.fieldOrder.filter((id) => allIds.includes(id))
-      : [];
-    allIds.forEach((id) => {
-      if (!baseOrder.includes(id)) baseOrder.push(id);
-    });
-    return baseOrder;
-  }, [customFieldsConfig]);
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    onSave(formState);
-  };
-
-  const previewTier = calculateTierFromScore(formState.score);
-
-  const renderFormField = (fieldId) => {
-    const meta = resolveFieldMeta(fieldId);
-    if (meta.hidden) return null;
-
-    if (fieldId === 'customerCode') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1 flex items-center gap-1">
-            <Lock className="w-3 h-3 text-stone-400" />
-            <span>
-              {meta.label}{' '}
-              {previewCodeInfo.isLocked ? '（永久锁定，不可修改）' : '（预计编号 · 保存后分配）'}
-            </span>
-          </label>
-          <input
-            type="text"
-            readOnly
-            disabled
-            value={previewCodeInfo.code}
-            className="w-full px-3 py-2 text-xs font-mono font-semibold border border-stone-200 rounded-xl bg-stone-100 text-stone-700 cursor-not-allowed"
-          />
-        </div>
-      );
-    }
-    if (fieldId === 'companyName') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">{meta.label}</label>
-          <input
-            type="text"
-            value={formState.companyName}
-            onChange={(e) => setFormState((prev) => ({ ...prev, companyName: e.target.value }))}
-            placeholder={meta.placeholder}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl"
-          />
-        </div>
-      );
-    }
-    if (fieldId === 'contactName') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">{meta.label}</label>
-          <input
-            type="text"
-            value={formState.contactName}
-            onChange={(e) => setFormState((prev) => ({ ...prev, contactName: e.target.value }))}
-            placeholder={meta.placeholder}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl"
-          />
-        </div>
-      );
-    }
-    if (fieldId === 'jobTitle') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">{meta.label}</label>
-          <input
-            type="text"
-            value={formState.jobTitle}
-            onChange={(e) => setFormState((prev) => ({ ...prev, jobTitle: e.target.value }))}
-            placeholder={meta.placeholder}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl"
-          />
-        </div>
-      );
-    }
-    if (fieldId === 'phone') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">{meta.label}</label>
-          <input
-            type="text"
-            value={formState.phone}
-            onChange={(e) => setFormState((prev) => ({ ...prev, phone: e.target.value }))}
-            placeholder={meta.placeholder}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl"
-          />
-        </div>
-      );
-    }
-    if (fieldId === 'email') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">{meta.label}</label>
-          <input
-            type="text"
-            value={formState.email}
-            onChange={(e) => setFormState((prev) => ({ ...prev, email: e.target.value }))}
-            placeholder={meta.placeholder}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl"
-          />
-        </div>
-      );
-    }
-    if (fieldId === 'country') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">
-            {meta.label} {!customer && `（编号前缀：${previewCodeInfo.prefix}）`}
-          </label>
-          <input
-            type="text"
-            list="crm-configured-countries"
-            value={formState.country}
-            onChange={(e) => setFormState((prev) => ({ ...prev, country: e.target.value }))}
-            placeholder={meta.placeholder}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl"
-          />
-          <datalist id="crm-configured-countries">
-            {(codeRules?.countries || []).map((item) => (
-              <option key={item.id} value={item.country} />
-            ))}
-          </datalist>
-        </div>
-      );
-    }
-    if (fieldId === 'productInterest') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">{meta.label}</label>
-          <input
-            type="text"
-            value={formState.productInterest}
-            onChange={(e) => setFormState((prev) => ({ ...prev, productInterest: e.target.value }))}
-            placeholder={meta.placeholder}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl"
-          />
-        </div>
-      );
-    }
-    if (fieldId === 'estimatedQuantity') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">{meta.label}</label>
-          <input
-            type="text"
-            value={formState.estimatedQuantity}
-            onChange={(e) => setFormState((prev) => ({ ...prev, estimatedQuantity: e.target.value }))}
-            placeholder={meta.placeholder}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl"
-          />
-        </div>
-      );
-    }
-    if (fieldId === 'source') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">{meta.label}</label>
-          <select
-            value={formState.source}
-            onChange={(e) => setFormState((prev) => ({ ...prev, source: e.target.value }))}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl bg-white"
-          >
-            {SOURCES.map((src) => (
-              <option key={src} value={src}>
-                {src}
-              </option>
-            ))}
-          </select>
-        </div>
-      );
-    }
-    if (fieldId === 'stage') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">{meta.label}</label>
-          <select
-            value={formState.stage}
-            onChange={(e) => setFormState((prev) => ({ ...prev, stage: e.target.value }))}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl bg-white"
-          >
-            {STAGES.map((st) => (
-              <option key={st.id} value={st.id}>
-                {st.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      );
-    }
-    if (fieldId === 'nextFollowup') {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">{meta.label}</label>
-          <input
-            type="date"
-            value={formState.nextFollowup}
-            onChange={(e) => setFormState((prev) => ({ ...prev, nextFollowup: e.target.value }))}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl"
-          />
-        </div>
-      );
-    }
-
-    if (meta.isCustom) {
-      return (
-        <div key={fieldId}>
-          <label className="block text-xs font-medium text-stone-600 mb-1">{meta.label}</label>
-          <input
-            type="text"
-            value={formState.customValues?.[fieldId] || ''}
-            onChange={(e) =>
-              setFormState((prev) => ({
-                ...prev,
-                customValues: {
-                  ...(prev.customValues || {}),
-                  [fieldId]: e.target.value,
-                },
-              }))
-            }
-            placeholder={meta.placeholder}
-            className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl"
-          />
-        </div>
-      );
-    }
-
-    return null;
-  };
-
-  return (
-    <div
-      className={`fixed inset-0 ${zIndexClass} bg-stone-900/50 flex items-center justify-center p-4`}
-    >
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between sticky top-0 bg-white z-10">
-          <div>
-            <h3 className="text-base font-bold text-stone-900">
-              {customer ? '编辑客户档案' : '录入新客户'}
-            </h3>
-            <p className="text-xs text-stone-400">
-              归属：{customer ? customer.ownerName : currentProfile?.name} · 客户编号由系统自动分配
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="p-1 text-stone-400 hover:text-stone-700">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {orderedFieldIds.map((fieldId) => renderFormField(fieldId))}
-          </div>
-
-          <div className="p-4 rounded-xl bg-stone-50/90 border border-stone-200/80 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-stone-800">客户意向评分（自动计算）</span>
-              <span
-                className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${getTierBadgeStyle(
-                  previewTier
-                )}`}
-              >
-                {previewTier}级 · {formState.score}分
-              </span>
-            </div>
-
-            {scoringDimensions.map((dim) => (
-              <div key={dim.id} className="space-y-1.5">
-                <div className="text-xs font-medium text-stone-600">{dim.title}</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {(dim.options || []).map((opt) => {
-                    const active = formState.scoringSelections?.[dim.id] === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => handleSelectOption(dim.id, opt.id)}
-                        className={`px-2.5 py-1 rounded-lg text-xs border transition-colors ${
-                          active
-                            ? 'bg-stone-800 text-white border-stone-800 font-semibold'
-                            : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
-                        }`}
-                      >
-                        {opt.label} +{opt.points}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-stone-600 mb-1">备注</label>
-            <textarea
-              rows={2}
-              value={formState.notes}
-              onChange={(e) => setFormState((prev) => ({ ...prev, notes: e.target.value }))}
-              placeholder="补充记录客户特殊需求（选填）"
-              className="w-full px-3 py-2 text-xs border border-stone-200 rounded-xl"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-stone-100">
+          {filterCreatedDate && (
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 rounded-xl"
+              onClick={() => setFilterCreatedDate('')}
+              className="px-2.5 py-1.5 rounded-xl border border-stone-300 bg-stone-800 text-white font-medium flex items-center gap-1"
             >
-              取消
-            </button>
-            <button
-              type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white bg-stone-800 hover:bg-stone-900 rounded-xl"
-            >
-              保存客户档案
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// 抽屉：客户详情与跟进记录
-// ============================================================================
-
-function CustomerDetailDrawer({
-  customer,
-  followupMethods = FOLLOWUP_METHODS,
-  onAddFollowupMethod,
-  onClose,
-  onEdit,
-  onDelete,
-  onWhatsApp,
-  onTransfer,
-  onAddFollowup,
-}) {
-  const [followupDateTime, setFollowupDateTime] = useState(getCurrentDateTimeLocalStr());
-  const [method, setMethod] = useState(followupMethods[0] || FOLLOWUP_METHODS[0]);
-  const [isAddingMethod, setIsAddingMethod] = useState(false);
-  const [newMethodInput, setNewMethodInput] = useState('');
-  const [stageAfter, setStageAfter] = useState(customer.stage || STAGES[0].id);
-  const [summary, setSummary] = useState('');
-  const [nextDate, setNextDate] = useState(customer.nextFollowup || getOffsetDateStr(2));
-
-  useEffect(() => {
-    setStageAfter(customer.stage || STAGES[0].id);
-    setNextDate(customer.nextFollowup || getOffsetDateStr(2));
-  }, [customer]);
-
-  useEffect(() => {
-    if (followupMethods.length > 0 && !followupMethods.includes(method)) {
-      setMethod(followupMethods[0]);
-    }
-  }, [followupMethods, method]);
-
-  const handleConfirmAddMethod = () => {
-    const cleaned = newMethodInput.trim();
-    if (!cleaned) return;
-    if (typeof onAddFollowupMethod === 'function') {
-      const added = onAddFollowupMethod(cleaned);
-      if (added) setMethod(added);
-    }
-    setNewMethodInput('');
-    setIsAddingMethod(false);
-  };
-
-  const handleFollowupSubmit = (e) => {
-    e.preventDefault();
-    if (!summary.trim()) return;
-    onAddFollowup(customer.id, {
-      followupDateTime,
-      method,
-      stageAfter,
-      summary,
-      nextDate,
-    });
-    setSummary('');
-    setFollowupDateTime(getCurrentDateTimeLocalStr());
-  };
-
-  const customEntries = Object.entries(customer.customValues || {}).filter(([, val]) =>
-    String(val || '').trim()
-  );
-
-  return (
-    <div className="fixed inset-0 z-50 bg-stone-900/40 flex justify-end">
-      <div className="bg-white w-full max-w-xl h-full shadow-2xl border-l border-stone-200 flex flex-col overflow-hidden">
-        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between gap-2 shrink-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              {customer.customerCode && (
-                <span className="font-mono text-xs px-2 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 font-semibold">
-                  {customer.customerCode}
-                </span>
-              )}
-              <h3 className="text-base font-bold text-stone-900 truncate">
-                {customer.companyName || customer.contactName || '未命名客户'}
-              </h3>
-            </div>
-            <p className="text-xs text-stone-400 mt-0.5 truncate">
-              归属：{customer.ownerName} · {customer.stage} · {customer.tier}级 ({customer.score}分)
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="p-1 text-stone-400 hover:text-stone-700">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="px-6 py-3 bg-stone-50/80 border-b border-stone-100 flex flex-wrap items-center gap-2 text-xs shrink-0">
-          <button
-            type="button"
-            onClick={() => onWhatsApp(customer)}
-            className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 font-medium"
-          >
-            WhatsApp 联系
-          </button>
-          <button
-            type="button"
-            onClick={() => onEdit(customer)}
-            className="px-3 py-1.5 rounded-xl bg-white text-stone-700 border border-stone-200 hover:bg-stone-100 font-medium"
-          >
-            编辑档案
-          </button>
-          <button
-            type="button"
-            onClick={() => onTransfer(customer)}
-            className="px-3 py-1.5 rounded-xl bg-white text-stone-700 border border-stone-200 hover:bg-stone-100 font-medium"
-          >
-            归属转移
-          </button>
-          <button
-            type="button"
-            onClick={() => onDelete(customer)}
-            className="px-3 py-1.5 rounded-xl bg-white text-rose-600 border border-rose-200 hover:bg-rose-50 font-medium"
-          >
-            删除客户
-          </button>
-        </div>
-
-        <div className="p-6 overflow-y-auto space-y-5 flex-1 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-stone-50/60 border border-stone-200/80">
-            <div>
-              <span className="text-stone-400">联系人：</span>
-              <span className="font-medium text-stone-800">
-                {customer.contactName || '—'} {customer.jobTitle ? `(${customer.jobTitle})` : ''}
-              </span>
-            </div>
-            <div>
-              <span className="text-stone-400">国家/地区：</span>
-              <span className="font-medium text-stone-800">{customer.country || '—'}</span>
-            </div>
-            <div>
-              <span className="text-stone-400">电话/WA：</span>
-              <span className="font-medium text-stone-800">{customer.phone || '—'}</span>
-            </div>
-            <div>
-              <span className="text-stone-400">邮箱：</span>
-              <span className="font-medium text-stone-800">{customer.email || '—'}</span>
-            </div>
-            <div>
-              <span className="text-stone-400">意向产品：</span>
-              <span className="font-medium text-stone-800">{customer.productInterest || '—'}</span>
-            </div>
-            <div>
-              <span className="text-stone-400">下次跟进：</span>
-              <span className="font-semibold text-stone-800">{customer.nextFollowup || '—'}</span>
-            </div>
-            {customEntries.map(([key, val]) => (
-              <div key={key} className="sm:col-span-2">
-                <span className="text-stone-400">{key}：</span>
-                <span className="font-medium text-stone-800">{String(val)}</span>
-              </div>
-            ))}
-            {customer.notes && (
-              <div className="sm:col-span-2 text-stone-600 leading-relaxed pt-1 border-t border-stone-200/70">
-                备注：{customer.notes}
-              </div>
-            )}
-          </div>
-
-          <form
-            onSubmit={handleFollowupSubmit}
-            className="p-4 rounded-xl border border-stone-200 bg-white space-y-3"
-          >
-            <div className="font-bold text-stone-800">新增跟进记录</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-              <div className="space-y-1.5">
-                <label className="block text-[11px] text-stone-500">跟进时间</label>
-                <input
-                  type="datetime-local"
-                  value={followupDateTime}
-                  onChange={(e) => setFollowupDateTime(e.target.value)}
-                  className="w-full h-9 px-2.5 border border-stone-200 rounded-lg bg-white text-xs"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-[11px] text-stone-500">跟进方式</label>
-                <select
-                  value={isAddingMethod ? '__ADD_NEW_METHOD__' : method}
-                  onChange={(e) => {
-                    if (e.target.value === '__ADD_NEW_METHOD__') {
-                      setIsAddingMethod(true);
-                      setNewMethodInput('');
-                      return;
-                    }
-                    setIsAddingMethod(false);
-                    setMethod(e.target.value);
-                  }}
-                  aria-label="跟进方式"
-                  className="w-full h-9 px-2.5 border border-stone-200 rounded-lg bg-white text-xs"
-                >
-                  {followupMethods.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                  <option value="__ADD_NEW_METHOD__">+ 添加联系方式</option>
-                </select>
-                {isAddingMethod && (
-                  <div className="flex items-center gap-1.5 pt-0.5">
-                    <input
-                      type="text"
-                      autoFocus
-                      value={newMethodInput}
-                      onChange={(e) => setNewMethodInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleConfirmAddMethod();
-                        }
-                      }}
-                      placeholder="输入新的跟进方式，如 Zalo"
-                      className="flex-1 min-w-0 h-8 px-2.5 border border-stone-200 rounded-lg bg-white text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleConfirmAddMethod}
-                      className="h-8 px-2.5 rounded-lg bg-stone-800 hover:bg-stone-900 text-white font-semibold shrink-0"
-                    >
-                      保存
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsAddingMethod(false);
-                        setNewMethodInput('');
-                      }}
-                      className="h-8 px-2.5 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-600 shrink-0"
-                    >
-                      取消
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-              <div className="space-y-1.5">
-                <label className="block text-[11px] text-stone-500">跟进后阶段</label>
-                <select
-                  value={stageAfter}
-                  onChange={(e) => setStageAfter(e.target.value)}
-                  className="w-full h-9 px-2.5 border border-stone-200 rounded-lg bg-white text-xs"
-                >
-                  {STAGES.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-[11px] text-stone-500">下次跟进日期</label>
-                <input
-                  type="date"
-                  value={nextDate}
-                  onChange={(e) => setNextDate(e.target.value)}
-                  className="w-full h-9 px-2.5 border border-stone-200 rounded-lg bg-white text-xs"
-                />
-              </div>
-            </div>
-
-            <textarea
-              rows={2}
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-              placeholder="记录本次沟通要点、客户反馈或下一步行动..."
-              className="w-full px-3 py-2 border border-stone-200 rounded-lg"
-            />
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                className="px-3.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-900 text-white font-semibold"
-              >
-                保存跟进
-              </button>
-            </div>
-          </form>
-
-          <div className="space-y-2.5">
-            <h4 className="font-bold text-stone-800">
-              历史跟进记录（{(customer.followups || []).length}）
-            </h4>
-            {(customer.followups || []).length === 0 ? (
-              <div className="py-6 text-center text-stone-400">暂无跟进记录</div>
-            ) : (
-              (customer.followups || []).map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-xl border border-stone-200/80 bg-stone-50/50 space-y-1"
-                >
-                  <div className="flex items-center justify-between text-[11px] text-stone-500">
-                    <span className="font-semibold text-stone-700">{item.method}</span>
-                    <span>{item.date}</span>
-                  </div>
-                  <p className="text-stone-700 leading-relaxed">{item.summary}</p>
-                  <div className="text-[11px] text-stone-400">
-                    阶段：{item.stageAfter} {item.nextDate ? `· 下次跟进：${item.nextDate}` : ''}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// 弹窗 2：客户归属转移 / 申请审批
-// ============================================================================
-
-function TransferCustomerModal({ customer, teamMembers, isAdmin, onClose, onSubmit }) {
-  const candidates = teamMembers.filter((m) => m.id !== customer.ownerId);
-  const [targetId, setTargetId] = useState(candidates[0]?.id || '');
-  const [reason, setReason] = useState('');
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!targetId) return;
-    onSubmit(customer, targetId, reason);
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-md overflow-hidden">
-        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-bold text-stone-900">
-              {isAdmin ? '直接调整客户归属' : '申请转移客户归属'}
-            </h3>
-            <p className="text-xs text-stone-400 mt-0.5">
-              客户：{customer.companyName || customer.contactName} · 当前归属：{customer.ownerName}
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="p-1 text-stone-400 hover:text-stone-700">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
-          <div>
-            <label className="block font-medium text-stone-700 mb-1">目标业务员</label>
-            <select
-              value={targetId}
-              onChange={(e) => setTargetId(e.target.value)}
-              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
-            >
-              {candidates.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({getRoleLabel(m.role)})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-medium text-stone-700 mb-1">
-              {isAdmin ? '调整说明（选填）' : '转移申请原因'}
-            </label>
-            <textarea
-              rows={3}
-              required={!isAdmin}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder={
-                isAdmin
-                  ? '可填写调配备注...'
-                  : '请说明转移原因，例如：区域分工调整、语种匹配或协同跟进...'
-              }
-              className="w-full px-3 py-2 border border-stone-200 rounded-xl"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 font-medium text-stone-600 hover:bg-stone-100 rounded-xl"
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              className="px-4 py-2 font-semibold text-white bg-stone-800 hover:bg-stone-900 rounded-xl"
-            >
-              {isAdmin ? '确认转移' : '提交审批申请'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// 弹窗 3：系统设置 · 切换账号 / 成员管理 / 通用客户录入模板
-// ============================================================================
-
-function SwitchOrRegisterAccountModal({
-  teamMembers,
-  currentUserId,
-  currentProfile,
-  customFieldsConfig,
-  onUpdateCustomFieldsConfig,
-  onClose,
-  onSelectAccount,
-  onUpdatePassword,
-  onUpdateRegion,
-  onAddSalesperson,
-  onDeleteSalesperson,
-}) {
-  const [name, setName] = useState('');
-  const [region, setRegion] = useState('');
-  const [password, setPassword] = useState('');
-  const [passwordDrafts, setPasswordDrafts] = useState(() => {
-    const map = {};
-    (teamMembers || []).forEach((m) => {
-      map[m.id] = m.password || '';
-    });
-    return map;
-  });
-
-  const [newFieldLabel, setNewFieldLabel] = useState('');
-  const [newFieldPlaceholder, setNewFieldPlaceholder] = useState('');
-
-  const isAdmin = currentProfile?.role === 'ADMIN';
-
-  const currentFieldOrder = useMemo(() => {
-    const customIds = (customFieldsConfig?.customFields || []).map((f) => f.id);
-    const allIds = [...DEFAULT_FORM_FIELD_ORDER, ...customIds];
-    const base = Array.isArray(customFieldsConfig?.fieldOrder)
-      ? customFieldsConfig.fieldOrder.filter((id) => allIds.includes(id))
-      : [];
-    allIds.forEach((id) => {
-      if (!base.includes(id)) base.push(id);
-    });
-    return base;
-  }, [customFieldsConfig]);
-
-  const getFieldDisplayInfo = (fieldId) => {
-    const custom = (customFieldsConfig?.customFields || []).find((f) => f.id === fieldId);
-    if (custom) {
-      return {
-        id: fieldId,
-        isCustom: true,
-        label: custom.label,
-        placeholder: custom.placeholder || '',
-        hidden: Boolean(custom.hidden),
-      };
-    }
-    const def = BUILT_IN_FIELD_DEFAULTS[fieldId] || { label: fieldId, placeholder: '' };
-    const ov = customFieldsConfig?.builtInOverrides?.[fieldId] || {};
-    return {
-      id: fieldId,
-      isCustom: false,
-      label: ov.label !== undefined ? ov.label : def.label,
-      placeholder: ov.placeholder !== undefined ? ov.placeholder : def.placeholder,
-      hidden: Boolean(ov.hidden),
-    };
-  };
-
-  const handleMoveField = (index, direction) => {
-    if (!isAdmin) return;
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= currentFieldOrder.length) return;
-    const nextOrder = [...currentFieldOrder];
-    const [moved] = nextOrder.splice(index, 1);
-    nextOrder.splice(targetIndex, 0, moved);
-    onUpdateCustomFieldsConfig({
-      ...customFieldsConfig,
-      fieldOrder: nextOrder,
-    });
-  };
-
-  const handleUpdateFieldMeta = (fieldId, key, value) => {
-    if (!isAdmin) return;
-    const isCustom = (customFieldsConfig?.customFields || []).some((f) => f.id === fieldId);
-    if (isCustom) {
-      onUpdateCustomFieldsConfig({
-        ...customFieldsConfig,
-        customFields: (customFieldsConfig.customFields || []).map((f) =>
-          f.id === fieldId ? { ...f, [key]: value } : f
-        ),
-      });
-      return;
-    }
-    const prevOv = customFieldsConfig?.builtInOverrides?.[fieldId] || {};
-    onUpdateCustomFieldsConfig({
-      ...customFieldsConfig,
-      builtInOverrides: {
-        ...(customFieldsConfig?.builtInOverrides || {}),
-        [fieldId]: {
-          ...prevOv,
-          [key]: value,
-        },
-      },
-    });
-  };
-
-  const handleAddCustomField = (presetLabel, presetPlaceholder) => {
-    if (!isAdmin) return;
-    const cleanLabel = String(presetLabel ?? newFieldLabel).trim();
-    if (!cleanLabel) return;
-    const cleanPlaceholder = String(presetPlaceholder ?? newFieldPlaceholder).trim();
-    const newId = `cf_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
-    const nextCustomFields = [
-      ...(customFieldsConfig?.customFields || []),
-      {
-        id: newId,
-        label: cleanLabel,
-        placeholder: cleanPlaceholder,
-        hidden: false,
-      },
-    ];
-    onUpdateCustomFieldsConfig({
-      ...customFieldsConfig,
-      fieldOrder: [...currentFieldOrder, newId],
-      customFields: nextCustomFields,
-    });
-    if (presetLabel === undefined) {
-      setNewFieldLabel('');
-      setNewFieldPlaceholder('');
-    }
-  };
-
-  const handleRemoveCustomField = (fieldId) => {
-    if (!isAdmin) return;
-    onUpdateCustomFieldsConfig({
-      ...customFieldsConfig,
-      fieldOrder: currentFieldOrder.filter((id) => id !== fieldId),
-      customFields: (customFieldsConfig?.customFields || []).filter((f) => f.id !== fieldId),
-    });
-  };
-
-  const handleCreate = (e) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    onAddSalesperson({ name, region, password });
-    setName('');
-    setRegion('');
-    setPassword('');
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between sticky top-0 bg-white z-10">
-          <div>
-            <h3 className="text-base font-bold text-stone-900">系统设置 · 账号与通用录入模板</h3>
-            <p className="text-xs text-stone-400">
-              当前账号：{currentProfile?.name}（{getRoleLabel(currentProfile?.role)}）· 修改模板仅影响新建客户，不改写已有客户档案
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="p-1 text-stone-400 hover:text-stone-700">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="p-6 space-y-6 text-xs">
-          <div className="space-y-2.5 p-4 rounded-xl border border-stone-200/90 bg-stone-50/70">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="font-bold text-stone-800">录入新客户通用模板（全员统一）</h4>
-                <p className="text-[11px] text-stone-500 mt-0.5">
-                  可新增如“客户网址”、“领英”、“Facebook”，也可调整顺序、修改原有字段名称与提示或隐藏字段
-                </p>
-              </div>
-              {isAdmin && (
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleAddCustomField('客户网址', 'https://www.company.com')}
-                    className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 font-medium"
-                  >
-                    + 客户网址
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddCustomField('领英', 'https://www.linkedin.com/in/...')}
-                    className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 font-medium"
-                  >
-                    + 领英
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddCustomField('Facebook', 'https://www.facebook.com/...')}
-                    className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 font-medium"
-                  >
-                    + Facebook
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {isAdmin && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                <input
-                  type="text"
-                  value={newFieldLabel}
-                  onChange={(e) => setNewFieldLabel(e.target.value)}
-                  placeholder="自定义字段名称，如：客户网址"
-                  className="px-3 py-1.5 bg-white border border-stone-200 rounded-xl"
-                />
-                <input
-                  type="text"
-                  value={newFieldPlaceholder}
-                  onChange={(e) => setNewFieldPlaceholder(e.target.value)}
-                  placeholder="提示示例（选填）"
-                  className="px-3 py-1.5 bg-white border border-stone-200 rounded-xl"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleAddCustomField()}
-                  className="px-3 py-1.5 bg-stone-800 hover:bg-stone-900 text-white font-semibold rounded-xl"
-                >
-                  + 添加到通用模板
-                </button>
-              </div>
-            )}
-
-            <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1 pt-1">
-              {currentFieldOrder.map((fieldId, idx) => {
-                const info = getFieldDisplayInfo(fieldId);
-                return (
-                  <div
-                    key={fieldId}
-                    className="p-2 rounded-xl bg-white border border-stone-200/80 flex flex-wrap items-center gap-2"
-                  >
-                    <span className="w-5 text-stone-400 font-mono">{idx + 1}.</span>
-                    <input
-                      type="text"
-                      disabled={!isAdmin}
-                      value={info.label}
-                      onChange={(e) => handleUpdateFieldMeta(fieldId, 'label', e.target.value)}
-                      className="w-32 px-2 py-1 border border-stone-200 rounded-lg font-medium text-stone-800 disabled:bg-stone-50"
-                      title="修改字段显示名称"
-                    />
-                    {fieldId !== 'customerCode' &&
-                      fieldId !== 'source' &&
-                      fieldId !== 'stage' &&
-                      fieldId !== 'nextFollowup' && (
-                        <input
-                          type="text"
-                          disabled={!isAdmin}
-                          value={info.placeholder}
-                          onChange={(e) =>
-                            handleUpdateFieldMeta(fieldId, 'placeholder', e.target.value)
-                          }
-                          placeholder="输入提示示例..."
-                          className="flex-1 min-w-[120px] px-2 py-1 border border-stone-200 rounded-lg text-stone-600 disabled:bg-stone-50"
-                          title="修改输入提示"
-                        />
-                      )}
-                    <label className="inline-flex items-center gap-1 text-[11px] text-stone-600">
-                      <input
-                        type="checkbox"
-                        disabled={!isAdmin}
-                        checked={!info.hidden}
-                        onChange={(e) =>
-                          handleUpdateFieldMeta(fieldId, 'hidden', !e.target.checked)
-                        }
-                      />
-                      <span>显示</span>
-                    </label>
-                    {isAdmin && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => handleMoveField(idx, -1)}
-                          className="px-2 py-0.5 rounded border border-stone-200 text-stone-700 hover:bg-stone-100 disabled:opacity-35"
-                        >
-                          上移
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === currentFieldOrder.length - 1}
-                          onClick={() => handleMoveField(idx, 1)}
-                          className="px-2 py-0.5 rounded border border-stone-200 text-stone-700 hover:bg-stone-100 disabled:opacity-35"
-                        >
-                          下移
-                        </button>
-                        {info.isCustom && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveCustomField(fieldId)}
-                            className="px-2 py-0.5 rounded text-rose-600 hover:bg-rose-50"
-                          >
-                            移除
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <h4 className="font-bold text-stone-800">切换视角 / 成员区域与密码设置</h4>
-            {teamMembers.map((m) => {
-              const isCurrent = m.id === currentUserId;
-              const canEditPwd = isAdmin || isCurrent;
-              const canEditRegion = isAdmin || isCurrent;
-              return (
-                <div
-                  key={m.id}
-                  className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-                    isCurrent ? 'border-stone-800 bg-stone-50' : 'border-stone-200'
-                  }`}
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="font-semibold text-stone-900">
-                      {m.name} ·{' '}
-                      <span className="text-stone-500 font-normal">{getRoleLabel(m.role)}</span>
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-stone-500">
-                      {canEditRegion ? (
-                        <input
-                          type="text"
-                          value={m.region || ''}
-                          onChange={(e) => onUpdateRegion(m.id, e.target.value)}
-                          placeholder="填写区域（选填）"
-                          className="px-2 py-0.5 border border-stone-200 rounded-lg bg-white text-stone-700 w-36"
-                        />
-                      ) : (
-                        <span>{m.region || '未设置区域'}</span>
-                      )}
-                      <span>· {m.password ? '已设密码' : '无密码'}</span>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {canEditPwd && (
-                      <>
-                        <input
-                          type="password"
-                          value={passwordDrafts[m.id] ?? ''}
-                          onChange={(e) =>
-                            setPasswordDrafts((prev) => ({ ...prev, [m.id]: e.target.value }))
-                          }
-                          placeholder="设置密码（留空则免密）"
-                          className="px-2.5 py-1 border border-stone-200 rounded-lg bg-white w-36"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => onUpdatePassword(m.id, passwordDrafts[m.id] ?? '')}
-                          className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-medium"
-                        >
-                          保存密码
-                        </button>
-                      </>
-                    )}
-                    {!isCurrent && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectAccount(m.id)}
-                        className="px-3 py-1 rounded-lg bg-stone-800 hover:bg-stone-900 text-white font-semibold"
-                      >
-                        切换
-                      </button>
-                    )}
-                    {isAdmin && m.role !== 'ADMIN' && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteSalesperson(m.id)}
-                        className="px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50"
-                        title="删除业务员"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {isAdmin && (
-            <form
-              onSubmit={handleCreate}
-              className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-3"
-            >
-              <div className="font-bold text-stone-800">添加新业务员</div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="业务员姓名"
-                  className="px-3 py-2 bg-white border border-stone-200 rounded-xl"
-                />
-                <input
-                  type="text"
-                  value={region}
-                  onChange={(e) => setRegion(e.target.value)}
-                  placeholder="负责区域（选填）"
-                  className="px-3 py-2 bg-white border border-stone-200 rounded-xl"
-                />
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="登录密码（选填）"
-                  className="px-3 py-2 bg-white border border-stone-200 rounded-xl"
-                />
-              </div>
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 bg-stone-800 hover:bg-stone-900 text-white font-semibold rounded-xl"
-                >
-                  添加业务员
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// 弹窗 4：动态自定义评分维度与选项分值
-// ============================================================================
-
-function ScoringConfigModal({ dimensions, onClose, onSave, onReset }) {
-  const [draftDims, setDraftDims] = useState(() =>
-    JSON.parse(JSON.stringify(dimensions || DEFAULT_SCORING_DIMENSIONS))
-  );
-  const [newDimTitle, setNewDimTitle] = useState('');
-  const [newOptionLabels, setNewOptionLabels] = useState({});
-  const [newOptionPoints, setNewOptionPoints] = useState({});
-
-  const handleAddDimension = (e) => {
-    e.preventDefault();
-    const title = newDimTitle.trim();
-    if (!title) return;
-    setDraftDims((prev) => [
-      ...prev,
-      {
-        id: `dim_${Date.now()}`,
-        title,
-        options: [{ id: `opt_${Date.now()}`, label: '高意向', points: 15 }],
-      },
-    ]);
-    setNewDimTitle('');
-  };
-
-  const handleRemoveDimension = (dimId) => {
-    setDraftDims((prev) => prev.filter((d) => d.id !== dimId));
-  };
-
-  const handleOptionChange = (dimId, optId, field, value) => {
-    setDraftDims((prev) =>
-      prev.map((d) => {
-        if (d.id !== dimId) return d;
-        return {
-          ...d,
-          options: d.options.map((o) => {
-            if (o.id !== optId) return o;
-            return {
-              ...o,
-              [field]: field === 'points' ? Number(value) || 0 : value,
-            };
-          }),
-        };
-      })
-    );
-  };
-
-  const handleAddOption = (dimId) => {
-    const label = (newOptionLabels[dimId] || '').trim();
-    if (!label) return;
-    const pts = Number(newOptionPoints[dimId] ?? 10) || 0;
-    setDraftDims((prev) =>
-      prev.map((d) => {
-        if (d.id !== dimId) return d;
-        return {
-          ...d,
-          options: [
-            ...d.options,
-            {
-              id: `opt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              label,
-              points: pts,
-            },
-          ],
-        };
-      })
-    );
-    setNewOptionLabels((prev) => ({ ...prev, [dimId]: '' }));
-    setNewOptionPoints((prev) => ({ ...prev, [dimId]: 10 }));
-  };
-
-  const handleDeleteOption = (dimId, optId) => {
-    setDraftDims((prev) =>
-      prev.map((d) => {
-        if (d.id !== dimId) return d;
-        return {
-          ...d,
-          options: d.options.filter((o) => o.id !== optId),
-        };
-      })
-    );
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between shrink-0">
-          <div>
-            <h3 className="text-base font-bold text-stone-900">自定义客户评分维度与选项</h3>
-            <p className="text-xs text-stone-400">
-              评级标准：S级 90–100分 · A级 75–89分 · B级 50–74分 · C级 0–49分
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="p-1 text-stone-400 hover:text-stone-700">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="p-5 overflow-y-auto space-y-4 flex-1">
-          <form onSubmit={handleAddDimension} className="flex items-center gap-2">
-            <input
-              type="text"
-              value={newDimTitle}
-              onChange={(e) => setNewDimTitle(e.target.value)}
-              placeholder="新增评分维度名称，例如：付款方式 / 工厂规模"
-              className="flex-1 px-3 py-2 text-xs border border-stone-200 rounded-xl"
-            />
-            <button
-              type="submit"
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-stone-800 hover:bg-stone-900 rounded-xl"
-            >
-              添加维度
-            </button>
-          </form>
-
-          <div className="space-y-3">
-            {draftDims.map((dim) => (
-              <div
-                key={dim.id}
-                className="p-3.5 rounded-xl border border-stone-200 bg-stone-50/60 space-y-2.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-stone-800">{dim.title}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveDimension(dim.id)}
-                    className="text-xs text-rose-600 hover:underline"
-                  >
-                    删除维度
-                  </button>
-                </div>
-
-                <div className="space-y-1.5">
-                  {(dim.options || []).map((opt) => (
-                    <div key={opt.id} className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={opt.label}
-                        onChange={(e) => handleOptionChange(dim.id, opt.id, 'label', e.target.value)}
-                        className="flex-1 px-2.5 py-1 text-xs bg-white border border-stone-200 rounded-lg"
-                      />
-                      <input
-                        type="number"
-                        value={opt.points}
-                        onChange={(e) =>
-                          handleOptionChange(dim.id, opt.id, 'points', e.target.value)
-                        }
-                        className="w-20 px-2 py-1 text-xs bg-white border border-stone-200 rounded-lg text-center"
-                      />
-                      <span className="text-[11px] text-stone-400">分</span>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteOption(dim.id, opt.id)}
-                        className="p-1 text-slate-400 hover:text-rose-600"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={newOptionLabels[dim.id] || ''}
-                    onChange={(e) =>
-                      setNewOptionLabels((prev) => ({ ...prev, [dim.id]: e.target.value }))
-                    }
-                    placeholder="新选项名称..."
-                    className="flex-1 px-2.5 py-1 text-xs bg-white border border-dashed border-stone-300 rounded-lg"
-                  />
-                  <input
-                    type="number"
-                    value={newOptionPoints[dim.id] ?? 10}
-                    onChange={(e) =>
-                      setNewOptionPoints((prev) => ({ ...prev, [dim.id]: e.target.value }))
-                    }
-                    className="w-20 px-2 py-1 text-xs bg-white border border-dashed border-stone-300 rounded-lg text-center"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleAddOption(dim.id)}
-                    className="px-2.5 py-1 text-xs font-semibold text-stone-800 bg-stone-200/80 hover:bg-stone-300/80 rounded-lg"
-                  >
-                    + 加选项
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="px-6 py-3.5 border-t border-stone-100 flex items-center justify-between gap-2 shrink-0 bg-white">
-          <button
-            type="button"
-            onClick={() => {
-              const resetCopy = JSON.parse(JSON.stringify(DEFAULT_SCORING_DIMENSIONS));
-              setDraftDims(resetCopy);
-              onReset();
-            }}
-            className="text-xs font-medium text-stone-500 hover:text-stone-800"
-          >
-            恢复默认
-          </button>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 rounded-xl"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              onClick={() => onSave(draftDims)}
-              className="px-4 py-2 text-xs font-semibold text-white bg-stone-800 hover:bg-stone-900 rounded-xl"
-            >
-              保存评分规则
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// 弹窗 5：客户编号规则管理窗口
-// ============================================================================
-
-function CodeRulesModal({ isAdmin, codeRules, customers, usedCodesHistory, onClose, onSave, showToast }) {
-  const [digits, setDigits] = useState(Number(codeRules?.digits) || 4);
-  const [defaultCode, setDefaultCode] = useState(codeRules?.defaultCode || 'GL');
-  const [countries, setCountries] = useState(() =>
-    JSON.parse(JSON.stringify(codeRules?.countries || []))
-  );
-  const [countrySearch, setCountrySearch] = useState('');
-  const [newCountryName, setNewCountryName] = useState('');
-  const [newCountryCode, setNewCountryCode] = useState('');
-  const [newCountryStartSeq, setNewCountryStartSeq] = useState(1);
-
-  const allocatedSet = useMemo(
-    () => getAllAllocatedCodes(customers, usedCodesHistory),
-    [customers, usedCodesHistory]
-  );
-
-  const filteredCountries = useMemo(() => {
-    const q = countrySearch.trim().toLowerCase();
-    if (!q) return countries;
-    return countries.filter(
-      (item) =>
-        String(item.country || '').toLowerCase().includes(q) ||
-        String(item.code || '').toLowerCase().includes(q)
-    );
-  }, [countries, countrySearch]);
-
-  const getCountryStats = (item) => {
-    const cleanCode = sanitizeCountryCode(item.code, defaultCode || 'GL');
-    let usedCount = 0;
-    allocatedSet.forEach((code) => {
-      if (code.startsWith(`${cleanCode}-`)) usedCount += 1;
-    });
-    const nextPreview = findNextAvailableCode(cleanCode, item.nextSeq, digits, allocatedSet);
-    return { usedCount, nextPreviewCode: nextPreview.code, suggestedSeq: nextPreview.seq };
-  };
-
-  const handleAddCountry = (e) => {
-    e.preventDefault();
-    if (!isAdmin) return;
-    const name = newCountryName.trim();
-    const code = sanitizeCountryCode(newCountryCode, '');
-    if (!name || !code) {
-      showToast('请填写国家/地区名称与国家代码（字母/数字）', 'warning');
-      return;
-    }
-    const exists = countries.some(
-      (c) => normalizeCountryKey(c.country) === normalizeCountryKey(name)
-    );
-    if (exists) {
-      showToast('该国家/地区已存在，可直接修改其代码或序号', 'warning');
-      return;
-    }
-    const seq = Math.max(1, Number(newCountryStartSeq) || 1);
-    setCountries((prev) => [
-      {
-        id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        country: name,
-        code,
-        nextSeq: seq,
-      },
-      ...prev,
-    ]);
-    setNewCountryName('');
-    setNewCountryCode('');
-    setNewCountryStartSeq(1);
-  };
-
-  const handleUpdateCountryField = (id, field, rawVal) => {
-    if (!isAdmin) return;
-    setCountries((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        if (field === 'country') {
-          return { ...item, country: rawVal };
-        }
-        if (field === 'code') {
-          return {
-            ...item,
-            code: String(rawVal || '')
-              .toUpperCase()
-              .replace(/[^A-Z0-9]/g, ''),
-          };
-        }
-        if (field === 'nextSeq') {
-          const seq = Math.max(1, Number(rawVal) || 1);
-          return { ...item, nextSeq: seq };
-        }
-        return item;
-      })
-    );
-  };
-
-  const handleSaveRules = () => {
-    if (!isAdmin) {
-      showToast('仅管理员可修改编号规则', 'warning');
-      return;
-    }
-    const safeDigits = Math.max(2, Math.min(8, Number(digits) || 4));
-    const safeDefaultCode = sanitizeCountryCode(defaultCode, 'GL');
-
-    const normalizedCountries = countries
-      .filter((item) => String(item.country || '').trim())
-      .map((item) => {
-        const cleanCode = sanitizeCountryCode(item.code, safeDefaultCode);
-        const rawSeq = Math.max(1, Number(item.nextSeq) || 1);
-        const check = findNextAvailableCode(cleanCode, rawSeq, safeDigits, allocatedSet);
-        if (check.seq !== rawSeq) {
-          showToast(
-            `${item.country} 序号 ${rawSeq} 已被占用，已自动顺延至 ${check.seq}（${check.code}）`,
-            'warning'
-          );
-        }
-        return {
-          ...item,
-          country: String(item.country || '').trim(),
-          code: cleanCode,
-          nextSeq: check.seq,
-        };
-      });
-
-    onSave({
-      digits: safeDigits,
-      defaultCode: safeDefaultCode,
-      countries: normalizedCountries,
-    });
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
-        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between shrink-0">
-          <div>
-            <h3 className="text-base font-bold text-stone-900">
-              客户编号规则管理（已内置全球 {countries.length} 个国家/地区）
-            </h3>
-            <p className="text-xs text-stone-400">
-              {isAdmin
-                ? '管理员配置：国家代码 + 连字符 + 序号（已分配编号永久固定、删除不复用、仅影响新建客户）'
-                : '当前为普通业务员视角：仅可查看编号规则，无法修改配置'}
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="p-1 text-stone-400 hover:text-stone-700">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-stone-50 border border-stone-200/80">
-            <div>
-              <label className="block font-semibold text-stone-700 mb-1">编号数字位数（默认 4 位）</label>
-              <select
-                disabled={!isAdmin}
-                value={digits}
-                onChange={(e) => setDigits(Number(e.target.value) || 4)}
-                className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white disabled:bg-stone-100"
-              >
-                <option value={3}>3 位（如 US-001）</option>
-                <option value={4}>4 位（默认，如 US-0035）</option>
-                <option value={5}>5 位（如 US-00035）</option>
-                <option value={6}>6 位（如 US-000035）</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold text-stone-700 mb-1">未识别国家默认前缀</label>
-              <input
-                type="text"
-                disabled={!isAdmin}
-                value={defaultCode}
-                onChange={(e) =>
-                  setDefaultCode(
-                    String(e.target.value || '')
-                      .toUpperCase()
-                      .replace(/[^A-Z0-9]/g, '')
-                  )
-                }
-                placeholder="例如：GL"
-                className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white disabled:bg-stone-100 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-stone-700 mb-1">快速搜索国家 / 代码</label>
-              <input
-                type="text"
-                value={countrySearch}
-                onChange={(e) => setCountrySearch(e.target.value)}
-                placeholder="搜：伊朗、IR、巴西、US..."
-                className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
-              />
-            </div>
-          </div>
-
-          {isAdmin && (
-            <form
-              onSubmit={handleAddCountry}
-              className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 p-3.5 rounded-xl bg-stone-50/70 border border-stone-200/80"
-            >
-              <input
-                type="text"
-                value={newCountryName}
-                onChange={(e) => setNewCountryName(e.target.value)}
-                placeholder="补充国家/地区名称"
-                className="px-3 py-2 bg-white border border-stone-200 rounded-xl"
-              />
-              <input
-                type="text"
-                value={newCountryCode}
-                onChange={(e) =>
-                  setNewCountryCode(
-                    String(e.target.value || '')
-                      .toUpperCase()
-                      .replace(/[^A-Z0-9]/g, '')
-                  )
-                }
-                placeholder="国家代码（如 IR）"
-                className="px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono"
-              />
-              <input
-                type="number"
-                min={1}
-                value={newCountryStartSeq}
-                onChange={(e) => setNewCountryStartSeq(Math.max(1, Number(e.target.value) || 1))}
-                placeholder="起始序号"
-                className="px-3 py-2 bg-white border border-stone-200 rounded-xl"
-              />
-              <button
-                type="submit"
-                className="px-3.5 py-2 font-semibold text-white bg-stone-800 hover:bg-stone-900 rounded-xl"
-              >
-                + 新增国家规则
-              </button>
-            </form>
-          )}
-
-          <div className="border border-stone-200 rounded-xl overflow-hidden">
-            <div className="px-4 py-2.5 bg-stone-100/80 font-semibold text-stone-700 grid grid-cols-12 gap-2">
-              <div className="col-span-3">国家 / 地区</div>
-              <div className="col-span-2">国家代码</div>
-              <div className="col-span-2">下一序号</div>
-              <div className="col-span-2">累计已占号</div>
-              <div className="col-span-3">下一可用编号</div>
-            </div>
-            <div className="divide-y divide-stone-100 max-h-80 overflow-y-auto">
-              {filteredCountries.map((item) => {
-                const stats = getCountryStats(item);
-                const previewConflict = allocatedSet.has(
-                  formatCustomerCode(item.code || defaultCode, item.nextSeq, digits).toUpperCase()
-                );
-                return (
-                  <div
-                    key={item.id}
-                    className="px-4 py-2.5 grid grid-cols-12 gap-2 items-center bg-white"
-                  >
-                    <div className="col-span-3">
-                      <input
-                        type="text"
-                        disabled={!isAdmin}
-                        value={item.country}
-                        onChange={(e) => handleUpdateCountryField(item.id, 'country', e.target.value)}
-                        className="w-full px-2 py-1 border border-stone-200 rounded-lg disabled:bg-stone-50"
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <input
-                        type="text"
-                        disabled={!isAdmin}
-                        value={item.code}
-                        onChange={(e) => handleUpdateCountryField(item.id, 'code', e.target.value)}
-                        className="w-full px-2 py-1 border border-stone-200 rounded-lg font-mono disabled:bg-stone-50"
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <input
-                        type="number"
-                        min={1}
-                        disabled={!isAdmin}
-                        value={item.nextSeq}
-                        onChange={(e) => handleUpdateCountryField(item.id, 'nextSeq', e.target.value)}
-                        className="w-full px-2 py-1 border border-stone-200 rounded-lg font-mono disabled:bg-stone-50"
-                      />
-                    </div>
-                    <div className="col-span-2 text-stone-600 font-medium">{stats.usedCount} 个</div>
-                    <div className="col-span-3 flex items-center gap-1.5">
-                      <span className="font-mono font-semibold text-stone-800">
-                        {stats.nextPreviewCode}
-                      </span>
-                      {previewConflict && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
-                          已占用·自动顺延
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        <div className="px-6 py-3.5 border-t border-stone-100 flex items-center justify-end gap-2 shrink-0 bg-white">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 rounded-xl"
-          >
-            关闭
-          </button>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={handleSaveRules}
-              className="px-4 py-2 text-xs font-semibold text-white bg-stone-800 hover:bg-stone-900 rounded-xl"
-            >
-              保存编号规则
+              <span>建档：{filterCreatedDate}</span>
+              <X className="w-3 h-3" />
             </button>
           )}
         </div>
