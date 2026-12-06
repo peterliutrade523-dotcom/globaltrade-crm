@@ -5053,7 +5053,8 @@ function SwitchOrRegisterAccountModal({
                   className="px-3 py-2 border border-stone-200 rounded-xl bg-white"
                 />
                 <input
-                  type="text"
+                  type="password"
+                  autoComplete="new-password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="登录密码（留空免密）"
@@ -5085,7 +5086,8 @@ function SwitchOrRegisterAccountModal({
                         className="w-24 px-2 py-1 border border-stone-200 rounded-lg bg-white"
                       />
                       <input
-                        type="text"
+                        type="password"
+                        autoComplete="new-password"
                         value={passwordDrafts[m.id] ?? m.password ?? ''}
                         onChange={(e) =>
                           setPasswordDrafts((prev) => ({ ...prev, [m.id]: e.target.value }))
