@@ -1389,18 +1389,12 @@ export function ForeignTradeCRM() {
             .map((row) => row?.payload)
             .filter((item) => item && item.id);
 
-          if (!data.hasSavedCustomers && parsedCloudCustomers.length > 0) {
+          if (parsedCloudCustomers.length > 0) {
             setCustomers(parsedCloudCustomers);
             LocalStoreAdapter.saveCustomers(parsedCloudCustomers);
           } else if (Array.isArray(data.customers) && data.customers.length > 0) {
-            const localIds = new Set(data.customers.map((c) => c.id));
             for (const c of data.customers) {
               await upsertCustomerToCloud(c);
-            }
-            for (const cloudItem of parsedCloudCustomers) {
-              if (!localIds.has(cloudItem.id)) {
-                await deleteCustomerFromCloud(cloudItem.id);
-              }
             }
           }
 
