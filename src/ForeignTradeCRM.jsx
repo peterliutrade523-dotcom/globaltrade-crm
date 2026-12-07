@@ -1145,6 +1145,8 @@ export function ForeignTradeCRM() {
   const [xlsxReady, setXlsxReady] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState('LOCAL_ONLY');
   const backupInputRef = useRef(null);
+  const isCloudHydratedRef = useRef(false);
+  const isApplyingCloudSyncRef = useRef(false);
   const [storageWarning, setStorageWarning] = useState('');
 
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -1439,17 +1441,113 @@ export function ForeignTradeCRM() {
             setFollowupMethods(Array.from(new Set([...FOLLOWUP_METHODS, ...metaMap.followup_methods])));
           }
 
+          isCloudHydratedRef.current = true;
           setCloudSyncStatus('SYNCED');
         } catch (err) {
           console.warn('初始化同步 Supabase 失败，当前使用本地数据：', err);
           setCloudSyncStatus('ERROR');
         }
       } else {
+        isCloudHydratedRef.current = true;
         setCloudSyncStatus('LOCAL_ONLY');
       }
     });
     return () => {
       mounted = false;
+    };
+  }, [supabaseConfig.enabled]);
+
+  const syncFromCloud = async (showNotice = false) => {
+    if (!supabaseConfig.enabled) return;
+    try {
+      setCloudSyncStatus('SYNCING');
+      const [cloudCustomers, cloudMeta] = await Promise.all([
+        supabaseRestRequest('customers', {
+          method: 'GET',
+          params: 'select=id,payload,updated_at&order=updated_at.desc',
+        }),
+        supabaseRestRequest('crm_meta', {
+          method: 'GET',
+          params: 'select=meta_key,payload',
+        }),
+      ]);
+
+      const metaMap = {};
+      (Array.isArray(cloudMeta) ? cloudMeta : []).forEach((row) => {
+        if (row?.meta_key) metaMap[row.meta_key] = row.payload;
+      });
+
+      const parsedCloudCustomers = (Array.isArray(cloudCustomers) ? cloudCustomers : [])
+        .map((row) => row?.payload)
+        .filter((item) => item && item.id);
+
+      isApplyingCloudSyncRef.current = true;
+      try {
+        if (parsedCloudCustomers.length > 0 || (Array.isArray(cloudCustomers) && cloudCustomers.length === 0 && isCloudHydratedRef.current)) {
+          setCustomers(parsedCloudCustomers);
+          LocalStoreAdapter.saveCustomers(parsedCloudCustomers);
+        }
+        if (Array.isArray(metaMap.team_members) && metaMap.team_members.length > 0) {
+          setTeamMembers(metaMap.team_members);
+          LocalStoreAdapter.saveTeamMembers(metaMap.team_members);
+        }
+        if (Array.isArray(metaMap.transfer_requests)) {
+          setTransferRequests(metaMap.transfer_requests);
+          LocalStoreAdapter.saveTransferRequests(metaMap.transfer_requests);
+        }
+        if (Array.isArray(metaMap.scoring_dimensions) && metaMap.scoring_dimensions.length > 0) {
+          setScoringDimensions(metaMap.scoring_dimensions);
+          LocalStoreAdapter.saveScoringConfig(metaMap.scoring_dimensions);
+        }
+        if (metaMap.code_rules && Array.isArray(metaMap.code_rules.countries)) {
+          const mergedRules = mergeWorldCountriesIntoRules(metaMap.code_rules);
+          setCodeRules(mergedRules);
+          LocalStoreAdapter.saveCodeRules(mergedRules);
+        }
+        if (Array.isArray(metaMap.used_codes_history)) {
+          setUsedCodesHistory(metaMap.used_codes_history);
+          LocalStoreAdapter.saveUsedCodesHistory(metaMap.used_codes_history);
+        }
+        if (metaMap.custom_fields_config) {
+          setCustomFieldsConfig(metaMap.custom_fields_config);
+          LocalStoreAdapter.saveCustomFieldsConfig(metaMap.custom_fields_config);
+        }
+        if (Array.isArray(metaMap.followup_methods) && metaMap.followup_methods.length > 0) {
+          setFollowupMethods(Array.from(new Set([...FOLLOWUP_METHODS, ...metaMap.followup_methods])));
+        }
+      } finally {
+        setTimeout(() => {
+          isApplyingCloudSyncRef.current = false;
+        }, 0);
+      }
+
+      isCloudHydratedRef.current = true;
+      setCloudSyncStatus('SYNCED');
+      if (showNotice) showToast('已从云端同步最新数据');
+    } catch (err) {
+      console.warn('自动同步 Supabase 失败：', err);
+      setCloudSyncStatus('ERROR');
+      if (showNotice) showToast('云端同步失败，请检查网络或代理', 'error');
+    }
+  };
+
+  useEffect(() => {
+    if (!supabaseConfig.enabled) return;
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      syncFromCloud(false);
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        syncFromCloud(false);
+      }
+    }, 15000);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      clearInterval(timer);
     };
   }, [supabaseConfig.enabled]);
 
@@ -1460,7 +1558,9 @@ export function ForeignTradeCRM() {
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveTeamMembers(teamMembers);
-      if (supabaseConfig.enabled) upsertMetaToCloud('team_members', teamMembers);
+      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
+        upsertMetaToCloud('team_members', teamMembers);
+      }
     }
   }, [teamMembers, loadingData, supabaseConfig.enabled]);
 
@@ -1471,35 +1571,45 @@ export function ForeignTradeCRM() {
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveTransferRequests(transferRequests);
-      if (supabaseConfig.enabled) upsertMetaToCloud('transfer_requests', transferRequests);
+      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
+        upsertMetaToCloud('transfer_requests', transferRequests);
+      }
     }
   }, [transferRequests, loadingData, supabaseConfig.enabled]);
 
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveScoringConfig(scoringDimensions);
-      if (supabaseConfig.enabled) upsertMetaToCloud('scoring_dimensions', scoringDimensions);
+      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
+        upsertMetaToCloud('scoring_dimensions', scoringDimensions);
+      }
     }
   }, [scoringDimensions, loadingData, supabaseConfig.enabled]);
 
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveCodeRules(codeRules);
-      if (supabaseConfig.enabled) upsertMetaToCloud('code_rules', codeRules);
+      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
+        upsertMetaToCloud('code_rules', codeRules);
+      }
     }
   }, [codeRules, loadingData, supabaseConfig.enabled]);
 
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveUsedCodesHistory(usedCodesHistory);
-      if (supabaseConfig.enabled) upsertMetaToCloud('used_codes_history', usedCodesHistory);
+      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
+        upsertMetaToCloud('used_codes_history', usedCodesHistory);
+      }
     }
   }, [usedCodesHistory, loadingData, supabaseConfig.enabled]);
 
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveCustomFieldsConfig(customFieldsConfig);
-      if (supabaseConfig.enabled) upsertMetaToCloud('custom_fields_config', customFieldsConfig);
+      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
+        upsertMetaToCloud('custom_fields_config', customFieldsConfig);
+      }
     }
   }, [customFieldsConfig, loadingData, supabaseConfig.enabled]);
 
@@ -1508,7 +1618,9 @@ export function ForeignTradeCRM() {
       writePersistentItem(STORAGE_KEYS.FOLLOWUP_METHODS, followupMethods).catch((e) => {
         console.error('保存跟进方式失败：', e);
       });
-      if (supabaseConfig.enabled) upsertMetaToCloud('followup_methods', followupMethods);
+      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
+        upsertMetaToCloud('followup_methods', followupMethods);
+      }
     }
   }, [followupMethods, loadingData, supabaseConfig.enabled]);
 
@@ -2384,8 +2496,10 @@ export function ForeignTradeCRM() {
                 每日跟进提醒 · 客户评分分级 · Excel 双向流转 · 多业务员协同
               </p>
             </div>
-            <span
-              className={`hidden lg:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border shrink-0 ${
+            <button
+              type="button"
+              onClick={() => syncFromCloud(true)}
+              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border shrink-0 cursor-pointer ${
                 cloudSyncStatus === 'SYNCED' || cloudSyncStatus === 'READY'
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : cloudSyncStatus === 'SYNCING'
@@ -2403,7 +2517,7 @@ export function ForeignTradeCRM() {
                 : cloudSyncStatus === 'ERROR'
                 ? '云端连接异常·本地缓存中'
                 : '本地存储模式'}
-            </span>
+            </button>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
