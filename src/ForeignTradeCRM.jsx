@@ -2350,7 +2350,7 @@ export function ForeignTradeCRM() {
     setCurrentUserId(target.id);
     setFilterOwner('ALL');
     setIsSwitchAccountModalOpen(false);
-    showToast(`已切换至 ${target.name}（${getRoleLabel(target.role)}）`);
+    showToast(`已切换至 ${target.name}`);
   };
 
   const handleConfirmPasswordSwitch = (e) => {
@@ -2374,7 +2374,7 @@ export function ForeignTradeCRM() {
     setPasswordPromptTarget(null);
     setPasswordInput('');
     setIsSwitchAccountModalOpen(false);
-    showToast(`已切换至 ${passwordPromptTarget.name}（${getRoleLabel(passwordPromptTarget.role)}）`);
+    showToast(`已切换至 ${passwordPromptTarget.name}`);
   };
 
   const handleUpdateMemberPassword = (memberId, nextPassword) => {
@@ -2528,9 +2528,7 @@ export function ForeignTradeCRM() {
               title="系统设置与账号切换"
             >
               <Award className="w-3.5 h-3.5 text-stone-600 shrink-0" />
-              <span className="truncate max-w-[76px] sm:max-w-none">{currentProfile?.name}</span>
-              <span className="hidden sm:inline text-stone-400">·</span>
-              <span className="hidden sm:inline text-stone-600">{getRoleLabel(currentProfile?.role)}</span>
+              <span className="truncate max-w-[100px] sm:max-w-none">{currentProfile?.name}</span>
             </button>
 
             <button
@@ -2894,7 +2892,7 @@ export function ForeignTradeCRM() {
               >
                 {teamMembers.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name}（{getRoleLabel(m.role)}）{m.password ? ' · 已设密码' : ' · 免密'}
+                    {m.name}{m.password ? ' · 已设密码' : ' · 免密'}
                   </option>
                 ))}
               </select>
@@ -3848,7 +3846,7 @@ function PermissionsCenterView({
         <div>
           <h2 className="text-base font-bold text-stone-900">成员权限与客户归属审批</h2>
           <p className="text-xs text-stone-500 mt-0.5">
-            当前登录：{currentProfile?.name}（{getRoleLabel(currentProfile?.role)}）
+            当前登录：{currentProfile?.name}
           </p>
         </div>
         <button
@@ -3875,9 +3873,6 @@ function PermissionsCenterView({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-stone-900">{member.name}</span>
-                  <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 font-medium">
-                    {getRoleLabel(member.role)}
-                  </span>
                 </div>
                 <div className="text-stone-500">名下客户：{count} 位</div>
                 {member.region && <div className="text-stone-500">负责区域：{member.region}</div>}
@@ -4985,7 +4980,7 @@ function TransferCustomerModal({ customer, teamMembers, isAdmin, onClose, onSubm
           >
             {candidates.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name}（{getRoleLabel(m.role)}）
+                {m.name}
               </option>
             ))}
           </select>
@@ -5099,7 +5094,7 @@ function SwitchOrRegisterAccountModal({
           <div>
             <h3 className="text-base font-bold text-stone-900">账号切换 · 成员管理 · 录入模板</h3>
             <p className="text-stone-500 mt-0.5">
-              当前账号：{currentProfile?.name}（{getRoleLabel(currentProfile?.role)}）
+              当前账号：{currentProfile?.name}
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 text-stone-400 hover:text-stone-700">
@@ -5121,10 +5116,7 @@ function SwitchOrRegisterAccountModal({
                 >
                   <div>
                     <div className="font-bold text-stone-900">{m.name}</div>
-                    <div className="text-stone-500">
-                      {getRoleLabel(m.role)}
-                      {m.region ? ` · ${m.region}` : ''}
-                    </div>
+                    {m.region && <div className="text-stone-500">{m.region}</div>}
                   </div>
                   <button
                     type="button"
@@ -5183,7 +5175,7 @@ function SwitchOrRegisterAccountModal({
                     className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-t border-stone-200/60"
                   >
                     <div className="font-medium text-stone-800">
-                      {m.name}（{getRoleLabel(m.role)}）
+                      {m.name}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <input
