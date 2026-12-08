@@ -1147,6 +1147,24 @@ export function ForeignTradeCRM() {
   const backupInputRef = useRef(null);
   const isCloudHydratedRef = useRef(false);
   const isApplyingCloudSyncRef = useRef(false);
+  const customersRef = useRef([]);
+  const deletedCustomerIdsRef = useRef((() => {
+    try {
+      const raw = localStorage.getItem('crm_v2_deleted_customer_ids');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      return new Set();
+    }
+  })());
+  const persistDeletedIds = () => {
+    try {
+      const arr = Array.from(deletedCustomerIdsRef.current).slice(-500);
+      localStorage.setItem('crm_v2_deleted_customer_ids', JSON.stringify(arr));
+    } catch {
+      // ignore
+    }
+  };
   const [storageWarning, setStorageWarning] = useState('');
 
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -1236,35 +1254,83 @@ export function ForeignTradeCRM() {
     return response.json();
   };
 
-  const upsertCustomerToCloud = async (customerObj) => {
-    if (!supabaseConfig.enabled || !customerObj?.id) return;
+  const buildCloudCustomerRow = (customerObj) => {
+    const nowIso = customerObj.updatedAt || new Date().toISOString();
+    const normalized = customerObj.updatedAt ? customerObj : { ...customerObj, updatedAt: nowIso };
+    return {
+      id: normalized.id,
+      customer_code: normalized.customerCode || '',
+      company_name: normalized.companyName || '',
+      contact_name: normalized.contactName || '',
+      owner_id: normalized.ownerId || '',
+      owner_name: normalized.ownerName || '',
+      stage: normalized.stage || '',
+      tier: normalized.tier || '',
+      score: Number(normalized.score) || 0,
+      next_followup: normalized.nextFollowup || '',
+      payload: normalized,
+      updated_at: nowIso,
+    };
+  };
+
+  const upsertCustomersBatchToCloud = async (customerList) => {
+    const valid = (Array.isArray(customerList) ? customerList : []).filter((c) => c && c.id);
+    if (!supabaseConfig.enabled || valid.length === 0) return true;
     try {
       setCloudSyncStatus('SYNCING');
       await supabaseRestRequest('customers', {
         method: 'POST',
         params: 'on_conflict=id',
-        body: [
-          {
-            id: customerObj.id,
-            customer_code: customerObj.customerCode || '',
-            company_name: customerObj.companyName || '',
-            contact_name: customerObj.contactName || '',
-            owner_id: customerObj.ownerId || '',
-            owner_name: customerObj.ownerName || '',
-            stage: customerObj.stage || '',
-            tier: customerObj.tier || '',
-            score: Number(customerObj.score) || 0,
-            next_followup: customerObj.nextFollowup || '',
-            payload: customerObj,
-            updated_at: new Date().toISOString(),
-          },
-        ],
+        body: valid.map(buildCloudCustomerRow),
       });
       setCloudSyncStatus('SYNCED');
+      return true;
     } catch (err) {
-      console.warn('同步客户到 Supabase 失败（已保留本地存储）：', err);
+      console.warn('批量同步客户到 Supabase 失败（已保留本地存储）：', err);
       setCloudSyncStatus('ERROR');
+      return false;
     }
+  };
+
+  const upsertCustomerToCloud = async (customerObj) => {
+    if (!supabaseConfig.enabled || !customerObj?.id) return;
+    deletedCustomerIdsRef.current.delete(customerObj.id);
+    persistDeletedIds();
+    await upsertCustomersBatchToCloud([customerObj]);
+  };
+
+  const mergeCustomersWithCloud = (localList, cloudRows) => {
+    const deletedSet = deletedCustomerIdsRef.current;
+    const cloudMap = new Map();
+    (Array.isArray(cloudRows) ? cloudRows : []).forEach((row) => {
+      const item = row?.payload;
+      if (!item || !item.id || deletedSet.has(item.id)) return;
+      const mergedItem = row.updated_at && !item.updatedAt ? { ...item, updatedAt: row.updated_at } : item;
+      cloudMap.set(item.id, mergedItem);
+    });
+
+    const resultMap = new Map(cloudMap);
+    const toBackfill = [];
+    (Array.isArray(localList) ? localList : []).forEach((localItem) => {
+      if (!localItem || !localItem.id || deletedSet.has(localItem.id)) return;
+      const cloudItem = resultMap.get(localItem.id);
+      if (!cloudItem) {
+        resultMap.set(localItem.id, localItem);
+        toBackfill.push(localItem);
+      } else {
+        const localTime = Date.parse(localItem.updatedAt || '') || 0;
+        const cloudTime = Date.parse(cloudItem.updatedAt || '') || 0;
+        if (localTime > cloudTime) {
+          resultMap.set(localItem.id, localItem);
+          toBackfill.push(localItem);
+        }
+      }
+    });
+
+    return {
+      merged: Array.from(resultMap.values()),
+      toBackfill,
+    };
   };
 
   const deleteCustomerFromCloud = async (customerId) => {
@@ -1387,17 +1453,16 @@ export function ForeignTradeCRM() {
             if (row?.meta_key) metaMap[row.meta_key] = row.payload;
           });
 
-          const parsedCloudCustomers = (Array.isArray(cloudCustomers) ? cloudCustomers : [])
-            .map((row) => row?.payload)
-            .filter((item) => item && item.id);
-
-          if (parsedCloudCustomers.length > 0) {
-            setCustomers(parsedCloudCustomers);
-            LocalStoreAdapter.saveCustomers(parsedCloudCustomers);
-          } else if (Array.isArray(data.customers) && data.customers.length > 0) {
-            for (const c of data.customers) {
-              await upsertCustomerToCloud(c);
-            }
+          const { merged: mergedInitCustomers, toBackfill: initBackfill } = mergeCustomersWithCloud(
+            data.customers,
+            cloudCustomers
+          );
+          if (mergedInitCustomers.length > 0) {
+            setCustomers(mergedInitCustomers);
+            LocalStoreAdapter.saveCustomers(mergedInitCustomers);
+          }
+          if (initBackfill.length > 0) {
+            await upsertCustomersBatchToCloud(initBackfill);
           }
 
           if (Array.isArray(metaMap.team_members) && metaMap.team_members.length > 0) {
@@ -1477,15 +1542,16 @@ export function ForeignTradeCRM() {
         if (row?.meta_key) metaMap[row.meta_key] = row.payload;
       });
 
-      const parsedCloudCustomers = (Array.isArray(cloudCustomers) ? cloudCustomers : [])
-        .map((row) => row?.payload)
-        .filter((item) => item && item.id);
+      const { merged: mergedCustomers, toBackfill: pendingBackfill } = mergeCustomersWithCloud(
+        customersRef.current,
+        cloudCustomers
+      );
 
       isApplyingCloudSyncRef.current = true;
       try {
-        if (parsedCloudCustomers.length > 0 || (Array.isArray(cloudCustomers) && cloudCustomers.length === 0 && isCloudHydratedRef.current)) {
-          setCustomers(parsedCloudCustomers);
-          LocalStoreAdapter.saveCustomers(parsedCloudCustomers);
+        if (mergedCustomers.length > 0 || (Array.isArray(cloudCustomers) && cloudCustomers.length === 0 && customersRef.current.length === 0 && isCloudHydratedRef.current)) {
+          setCustomers(mergedCustomers);
+          LocalStoreAdapter.saveCustomers(mergedCustomers);
         }
         if (Array.isArray(metaMap.team_members) && metaMap.team_members.length > 0) {
           setTeamMembers(metaMap.team_members);
@@ -1521,6 +1587,9 @@ export function ForeignTradeCRM() {
         }, 0);
       }
 
+      if (pendingBackfill.length > 0) {
+        await upsertCustomersBatchToCloud(pendingBackfill);
+      }
       isCloudHydratedRef.current = true;
       setCloudSyncStatus('SYNCED');
       if (showNotice) showToast('已从云端同步最新数据');
@@ -1552,6 +1621,7 @@ export function ForeignTradeCRM() {
   }, [supabaseConfig.enabled]);
 
   useEffect(() => {
+    customersRef.current = customers;
     if (!loadingData) LocalStoreAdapter.saveCustomers(customers);
   }, [customers, loadingData]);
 
@@ -1690,7 +1760,7 @@ export function ForeignTradeCRM() {
 
     setCustomers(data.customers);
     if (supabaseConfig.enabled) {
-      data.customers.forEach((c) => upsertCustomerToCloud(c));
+      upsertCustomersBatchToCloud(data.customers);
     }
     setTeamMembers(data.teamMembers);
     setCurrentUserId(nextUserId);
@@ -2073,6 +2143,8 @@ export function ForeignTradeCRM() {
             Array.from(new Set([...prev, String(customer.customerCode).toUpperCase()]))
           );
         }
+        deletedCustomerIdsRef.current.add(customer.id);
+        persistDeletedIds();
         setCustomers((prev) => prev.filter((c) => c.id !== customer.id));
         if (supabaseConfig.enabled) deleteCustomerFromCloud(customer.id);
         if (selectedCustomerDrawer?.id === customer.id) {
@@ -2316,9 +2388,7 @@ export function ForeignTradeCRM() {
 
     setCustomers((prev) => [...imported, ...prev]);
     if (supabaseConfig.enabled) {
-      imported.forEach((item) => {
-        upsertCustomerToCloud(item);
-      });
+      upsertCustomersBatchToCloud(imported);
     }
     if (newlyAllocatedCodes.length > 0) {
       setUsedCodesHistory((prev) => Array.from(new Set([...prev, ...newlyAllocatedCodes])));
