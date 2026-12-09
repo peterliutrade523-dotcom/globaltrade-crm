@@ -1300,11 +1300,10 @@ export function ForeignTradeCRM() {
   };
 
   const mergeCustomersWithCloud = (localList, cloudRows) => {
-    const deletedSet = deletedCustomerIdsRef.current;
     const cloudMap = new Map();
     (Array.isArray(cloudRows) ? cloudRows : []).forEach((row) => {
       const item = row?.payload;
-      if (!item || !item.id || deletedSet.has(item.id)) return;
+      if (!item || !item.id) return;
       const mergedItem = row.updated_at && !item.updatedAt ? { ...item, updatedAt: row.updated_at } : item;
       cloudMap.set(item.id, mergedItem);
     });
@@ -1312,7 +1311,7 @@ export function ForeignTradeCRM() {
     const resultMap = new Map(cloudMap);
     const toBackfill = [];
     (Array.isArray(localList) ? localList : []).forEach((localItem) => {
-      if (!localItem || !localItem.id || deletedSet.has(localItem.id)) return;
+      if (!localItem || !localItem.id) return;
       const cloudItem = resultMap.get(localItem.id);
       if (!cloudItem) {
         resultMap.set(localItem.id, localItem);
@@ -1848,10 +1847,21 @@ export function ForeignTradeCRM() {
     showToast(`欢迎回来，${target.name}`);
   };
 
-  const visibleCustomers = useMemo(() => {
-    if (isAdmin) return customers;
-    return customers.filter((c) => c.ownerId === currentProfile.id);
+  const activeCustomers = useMemo(
+    () => customers.filter((c) => !c.isDeleted),
+    [customers]
+  );
+
+  const deletedCustomers = useMemo(() => {
+    const list = customers.filter((c) => Boolean(c.isDeleted));
+    if (isAdmin) return list;
+    return list.filter((c) => c.ownerId === currentProfile.id);
   }, [customers, isAdmin, currentProfile]);
+
+  const visibleCustomers = useMemo(() => {
+    if (isAdmin) return activeCustomers;
+    return activeCustomers.filter((c) => c.ownerId === currentProfile.id);
+  }, [activeCustomers, isAdmin, currentProfile]);
 
   const dashboardStats = useMemo(() => {
     let todayCount = 0;
@@ -2132,10 +2142,10 @@ export function ForeignTradeCRM() {
   const handleDeleteCustomer = (customer) => {
     setConfirmDialog({
       title: '确认删除客户档案',
-      description: `确认删除客户「${
+      description: `确认将客户「${
         customer.companyName || customer.contactName || '未命名客户'
-      }」吗？已分配编号（${customer.customerCode || '无'}）将保留在永久台账中，不会回收或重复使用。`,
-      confirmText: '确认删除',
+      }」移入回收站吗？数据不会从云端彻底抹除，可随时在「回收站」一键恢复；原编号（${customer.customerCode || '无'}）保留不回收。`,
+      confirmText: '移入回收站',
       onConfirm: () => {
         setConfirmDialog(null);
         if (customer.customerCode) {
@@ -2143,16 +2153,36 @@ export function ForeignTradeCRM() {
             Array.from(new Set([...prev, String(customer.customerCode).toUpperCase()]))
           );
         }
-        deletedCustomerIdsRef.current.add(customer.id);
-        persistDeletedIds();
-        setCustomers((prev) => prev.filter((c) => c.id !== customer.id));
-        if (supabaseConfig.enabled) deleteCustomerFromCloud(customer.id);
+        const nowIso = new Date().toISOString();
+        const softDeleted = {
+          ...customer,
+          isDeleted: true,
+          deletedAt: nowIso,
+          deletedBy: currentProfile?.name || '当前账号',
+          updatedAt: nowIso,
+        };
+        setCustomers((prev) => prev.map((c) => (c.id === customer.id ? softDeleted : c)));
+        if (supabaseConfig.enabled) upsertCustomerToCloud(softDeleted);
         if (selectedCustomerDrawer?.id === customer.id) {
           setSelectedCustomerDrawer(null);
         }
-        showToast('已删除客户，原编号不会重复使用');
+        showToast('已移入回收站，可随时一键恢复');
       },
     });
+  };
+
+  const handleRestoreCustomer = (customer) => {
+    const nowIso = new Date().toISOString();
+    const restored = {
+      ...customer,
+      isDeleted: false,
+      deletedAt: '',
+      deletedBy: '',
+      updatedAt: nowIso,
+    };
+    setCustomers((prev) => prev.map((c) => (c.id === customer.id ? restored : c)));
+    if (supabaseConfig.enabled) upsertCustomerToCloud(restored);
+    showToast(`已恢复客户「${customer.companyName || customer.contactName || '未命名'}」`);
   };
 
   const sortFollowupsDesc = (list = []) =>
@@ -2750,6 +2780,28 @@ export function ForeignTradeCRM() {
               </span>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('recycle')}
+            className={`shrink-0 whitespace-nowrap md:w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
+              activeTab === 'recycle'
+                ? 'bg-stone-800 text-white'
+                : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Trash2 className="w-4 h-4 shrink-0" />
+              <span>回收站</span>
+            </span>
+            <span
+              className={`text-[11px] ${
+                activeTab === 'recycle' ? 'text-stone-300' : 'text-stone-400'
+              }`}
+            >
+              {deletedCustomers.length}
+            </span>
+          </button>
         </aside>
 
         <main className="flex-1 min-w-0 w-full">
@@ -2822,13 +2874,69 @@ export function ForeignTradeCRM() {
               isAdmin={isAdmin}
               currentProfile={currentProfile}
               teamMembers={teamMembers}
-              customers={customers}
+              customers={activeCustomers}
               transferRequests={transferRequests}
               onApprove={handleApproveTransfer}
               onReject={handleRejectTransfer}
               onSwitchUser={requestSwitchAccount}
               onOpenRegister={() => setIsSwitchAccountModalOpen(true)}
             />
+          )}
+
+          {activeTab === 'recycle' && (
+            <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
+                <div>
+                  <h2 className="text-sm font-bold text-stone-900">客户回收站（防误删保护）</h2>
+                  <p className="text-stone-500 mt-0.5">
+                    删除的客户仅在此保留，不会从 Supabase 数据库抹除；可随时一键恢复到正常列表
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-stone-100 text-stone-700 font-semibold">
+                  共 {deletedCustomers.length} 条
+                </span>
+              </div>
+
+              {deletedCustomers.length === 0 ? (
+                <div className="py-10 text-center text-stone-400">
+                  回收站暂无已删除客户
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {deletedCustomers.map((c) => (
+                    <div
+                      key={c.id}
+                      className="p-3 rounded-xl border border-stone-200 bg-stone-50/70 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white border border-stone-200 text-stone-600">
+                            {c.customerCode || '无编号'}
+                          </span>
+                          <span className="font-bold text-stone-900 text-sm">
+                            {c.companyName || c.contactName || '未命名客户'}
+                          </span>
+                          {c.contactName && c.companyName && (
+                            <span className="text-stone-500">（{c.contactName}）</span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-stone-500">
+                          归属：{c.ownerName || '未分配'} · 操作人：{c.deletedBy || '未知'} · 移入时间：
+                          {c.deletedAt ? c.deletedAt.slice(0, 16).replace('T', ' ') : '未知'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreCustomer(c)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
+                      >
+                        一键恢复
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </main>
       </div>
