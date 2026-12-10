@@ -1147,6 +1147,7 @@ export function ForeignTradeCRM() {
   const backupInputRef = useRef(null);
   const isCloudHydratedRef = useRef(false);
   const isApplyingCloudSyncRef = useRef(false);
+  const cloudSyncInFlightRef = useRef(false);
   const customersRef = useRef([]);
   const deletedCustomerIdsRef = useRef((() => {
     try {
@@ -1299,37 +1300,20 @@ export function ForeignTradeCRM() {
     await upsertCustomersBatchToCloud([customerObj]);
   };
 
-  const mergeCustomersWithCloud = (localList, cloudRows) => {
+  // Supabase is the source of truth for shared customer records.
+  // Local-only rows are never automatically backfilled: they may be stale,
+  // deleted elsewhere, or demo data from an older browser session.
+  const mergeCustomersWithCloud = (_localList, cloudRows) => {
     const cloudMap = new Map();
     (Array.isArray(cloudRows) ? cloudRows : []).forEach((row) => {
       const item = row?.payload;
       if (!item || !item.id) return;
-      const mergedItem = row.updated_at && !item.updatedAt ? { ...item, updatedAt: row.updated_at } : item;
+      const mergedItem = row.updated_at && !item.updatedAt
+        ? { ...item, updatedAt: row.updated_at }
+        : item;
       cloudMap.set(item.id, mergedItem);
     });
-
-    const resultMap = new Map(cloudMap);
-    const toBackfill = [];
-    (Array.isArray(localList) ? localList : []).forEach((localItem) => {
-      if (!localItem || !localItem.id) return;
-      const cloudItem = resultMap.get(localItem.id);
-      if (!cloudItem) {
-        resultMap.set(localItem.id, localItem);
-        toBackfill.push(localItem);
-      } else {
-        const localTime = Date.parse(localItem.updatedAt || '') || 0;
-        const cloudTime = Date.parse(cloudItem.updatedAt || '') || 0;
-        if (localTime > cloudTime) {
-          resultMap.set(localItem.id, localItem);
-          toBackfill.push(localItem);
-        }
-      }
-    });
-
-    return {
-      merged: Array.from(resultMap.values()),
-      toBackfill,
-    };
+    return Array.from(cloudMap.values());
   };
 
   const deleteCustomerFromCloud = async (customerId) => {
@@ -1403,7 +1387,9 @@ export function ForeignTradeCRM() {
       readPersistentItem(STORAGE_KEYS.FOLLOWUP_METHODS),
     ]).then(async ([data, loadedCodeRules, rawFollowupMethods]) => {
       if (!mounted) return;
-      setCustomers(data.customers);
+      // When cloud sync is configured, do not display bundled demo customers
+      // as if they were real records if this browser has no saved customer cache.
+      setCustomers(supabaseConfig.enabled && !data.hasSavedCustomers ? [] : data.customers);
       setTeamMembers(data.teamMembers);
       setCurrentUserId(data.currentUserId);
       setTransferRequests(data.transferRequests);
@@ -1429,10 +1415,9 @@ export function ForeignTradeCRM() {
           console.warn('读取自定义跟进方式失败：', err);
         }
       }
-      setLoadingData(false);
-
       if (supabaseConfig.enabled) {
         setCloudSyncStatus('SYNCING');
+        cloudSyncInFlightRef.current = true;
         try {
           const [cloudCustomers, cloudMeta] = await Promise.all([
             supabaseRestRequest('customers', {
@@ -1452,16 +1437,17 @@ export function ForeignTradeCRM() {
             if (row?.meta_key) metaMap[row.meta_key] = row.payload;
           });
 
-          const { merged: mergedInitCustomers, toBackfill: initBackfill } = mergeCustomersWithCloud(
-            data.customers,
-            cloudCustomers
-          );
-          if (mergedInitCustomers.length > 0) {
-            setCustomers(mergedInitCustomers);
-            LocalStoreAdapter.saveCustomers(mergedInitCustomers);
-          }
-          if (initBackfill.length > 0) {
-            await upsertCustomersBatchToCloud(initBackfill);
+          const cloudCustomerList = mergeCustomersWithCloud(data.customers, cloudCustomers);
+          if (cloudCustomerList.length > 0) {
+            setCustomers(cloudCustomerList);
+            LocalStoreAdapter.saveCustomers(cloudCustomerList);
+          } else if (data.hasSavedCustomers && data.customers.length > 0) {
+            // An unexpectedly empty cloud table must not silently erase the local
+            // cache. Stop customer hydration and require a deliberate recovery.
+            throw new Error('Supabase 客户表返回空数据，但本地存在客户缓存；为防止误覆盖，已暂停同步。');
+          } else {
+            setCustomers([]);
+            LocalStoreAdapter.saveCustomers([]);
           }
 
           if (Array.isArray(metaMap.team_members) && metaMap.team_members.length > 0) {
@@ -1508,13 +1494,16 @@ export function ForeignTradeCRM() {
           isCloudHydratedRef.current = true;
           setCloudSyncStatus('SYNCED');
         } catch (err) {
-          console.warn('初始化同步 Supabase 失败，当前使用本地数据：', err);
+          console.warn('初始化同步 Supabase 失败，已暂停云端客户写入：', err);
           setCloudSyncStatus('ERROR');
+        } finally {
+          cloudSyncInFlightRef.current = false;
         }
       } else {
         isCloudHydratedRef.current = true;
         setCloudSyncStatus('LOCAL_ONLY');
       }
+      setLoadingData(false);
     });
     return () => {
       mounted = false;
@@ -1522,7 +1511,8 @@ export function ForeignTradeCRM() {
   }, [supabaseConfig.enabled]);
 
   const syncFromCloud = async (showNotice = false) => {
-    if (!supabaseConfig.enabled) return;
+    if (!supabaseConfig.enabled || cloudSyncInFlightRef.current) return;
+    cloudSyncInFlightRef.current = true;
     try {
       setCloudSyncStatus('SYNCING');
       const [cloudCustomers, cloudMeta] = await Promise.all([
@@ -1536,22 +1526,20 @@ export function ForeignTradeCRM() {
         }),
       ]);
 
+      const cloudCustomerList = mergeCustomersWithCloud([], cloudCustomers);
+      if (cloudCustomerList.length === 0 && customersRef.current.length > 0) {
+        throw new Error('Supabase 客户表返回空数据，但本地存在客户；为防止误清空，已暂停同步。');
+      }
+
       const metaMap = {};
       (Array.isArray(cloudMeta) ? cloudMeta : []).forEach((row) => {
         if (row?.meta_key) metaMap[row.meta_key] = row.payload;
       });
 
-      const { merged: mergedCustomers, toBackfill: pendingBackfill } = mergeCustomersWithCloud(
-        customersRef.current,
-        cloudCustomers
-      );
-
       isApplyingCloudSyncRef.current = true;
       try {
-        if (mergedCustomers.length > 0 || (Array.isArray(cloudCustomers) && cloudCustomers.length === 0 && customersRef.current.length === 0 && isCloudHydratedRef.current)) {
-          setCustomers(mergedCustomers);
-          LocalStoreAdapter.saveCustomers(mergedCustomers);
-        }
+        setCustomers(cloudCustomerList);
+        LocalStoreAdapter.saveCustomers(cloudCustomerList);
         if (Array.isArray(metaMap.team_members) && metaMap.team_members.length > 0) {
           setTeamMembers(metaMap.team_members);
           LocalStoreAdapter.saveTeamMembers(metaMap.team_members);
@@ -1581,21 +1569,18 @@ export function ForeignTradeCRM() {
           setFollowupMethods(Array.from(new Set([...FOLLOWUP_METHODS, ...metaMap.followup_methods])));
         }
       } finally {
-        setTimeout(() => {
-          isApplyingCloudSyncRef.current = false;
-        }, 0);
+        isApplyingCloudSyncRef.current = false;
       }
 
-      if (pendingBackfill.length > 0) {
-        await upsertCustomersBatchToCloud(pendingBackfill);
-      }
       isCloudHydratedRef.current = true;
       setCloudSyncStatus('SYNCED');
       if (showNotice) showToast('已从云端同步最新数据');
     } catch (err) {
-      console.warn('自动同步 Supabase 失败：', err);
+      console.warn('自动同步 Supabase 失败，已保留本地客户缓存：', err);
       setCloudSyncStatus('ERROR');
-      if (showNotice) showToast('云端同步失败，请检查网络或代理', 'error');
+      if (showNotice) showToast('云端同步失败，已暂停覆盖本地数据', 'error');
+    } finally {
+      cloudSyncInFlightRef.current = false;
     }
   };
 
