@@ -20,6 +20,18 @@ import {
   ArrowRightLeft,
   Calendar,
 } from 'lucide-react';
+import {
+  MetaSyncGuard,
+  serializeMeta,
+  mergeCustomers,
+  fetchAllPages,
+  chunkArray,
+  dedupeImportedCustomers,
+  escapeCsvCell,
+  stripMemberPasswords,
+  mergeRestoredMembers,
+  newId,
+} from './syncUtils.js';
 
 // ============================================================================
 // 1. 常量与基础业务配置
@@ -513,10 +525,6 @@ const INITIAL_TEAM_MEMBERS = [
   { id: 'u_sales3', name: 'Mei Lin', role: 'SALES', password: '', email: 'mei@globaltrade.com', region: '' },
 ];
 
-function getRoleLabel(role) {
-  return role === 'ADMIN' ? '管理员' : '业务员';
-}
-
 function getTodayStr() {
   const d = new Date();
   const year = d.getFullYear();
@@ -836,7 +844,7 @@ function openLocalDatabase() {
 function readLocalStorageSafe(key) {
   try {
     return window.localStorage.getItem(key);
-  } catch (err) {
+  } catch {
     return null;
   }
 }
@@ -1144,28 +1152,25 @@ export function ForeignTradeCRM() {
   const [followupMethods, setFollowupMethods] = useState([...FOLLOWUP_METHODS]);
   const [xlsxReady, setXlsxReady] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState('LOCAL_ONLY');
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const backupInputRef = useRef(null);
   const isCloudHydratedRef = useRef(false);
-  const isApplyingCloudSyncRef = useRef(false);
   const cloudSyncInFlightRef = useRef(false);
   const customersRef = useRef([]);
-  const deletedCustomerIdsRef = useRef((() => {
+  // Phase-0: meta echo guard + persistent customer outbox (see syncUtils.js).
+  const metaGuardRef = useRef(new MetaSyncGuard());
+  const metaUploadRef = useRef({ timers: {}, inFlight: {}, pending: {}, baseline: {} });
+  const outboxRef = useRef((() => {
     try {
-      const raw = localStorage.getItem('crm_v2_deleted_customer_ids');
-      const parsed = raw ? JSON.parse(raw) : [];
-      return new Set(Array.isArray(parsed) ? parsed : []);
+      const raw = localStorage.getItem('crm_v2_customer_outbox');
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
     } catch {
-      return new Set();
+      return {};
     }
   })());
-  const persistDeletedIds = () => {
-    try {
-      const arr = Array.from(deletedCustomerIdsRef.current).slice(-500);
-      localStorage.setItem('crm_v2_deleted_customer_ids', JSON.stringify(arr));
-    } catch {
-      // ignore
-    }
-  };
+  const outboxFlushRef = useRef(null);
+  const syncErrorToastAtRef = useRef(0);
   const [storageWarning, setStorageWarning] = useState('');
 
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -1189,13 +1194,10 @@ export function ForeignTradeCRM() {
   const [passwordInput, setPasswordInput] = useState('');
   const [loginGateSelectedId, setLoginGateSelectedId] = useState('');
   const [loginGatePassword, setLoginGatePassword] = useState('');
-  const [isSessionVerified, setIsSessionVerified] = useState(() => {
-    try {
-      return Boolean(localStorage.getItem('crm_v2_verified_auth'));
-    } catch {
-      return false;
-    }
-  });
+  // Holds the verified member id for this session ('' = not verified).
+  // A leftover localStorage marker alone no longer counts as verified;
+  // it must match the current account id + password (see isAuthLocked).
+  const [isSessionVerified, setIsSessionVerified] = useState('');
   const [isScoringConfigModalOpen, setIsScoringConfigModalOpen] = useState(false);
   const [isCodeRulesModalOpen, setIsCodeRulesModalOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
@@ -1217,10 +1219,17 @@ export function ForeignTradeCRM() {
         url,
         key,
       };
-    } catch (e) {
+    } catch {
       return { enabled: false, url: '', key: '' };
     }
   }, []);
+
+  const notifySyncError = (message) => {
+    const now = Date.now();
+    if (now - syncErrorToastAtRef.current < 60000) return;
+    syncErrorToastAtRef.current = now;
+    showToast(message, 'error');
+  };
 
   const supabaseRestRequest = async (path, { method = 'GET', body = null, params = '' } = {}) => {
     if (!supabaseConfig.enabled) {
@@ -1238,11 +1247,19 @@ export function ForeignTradeCRM() {
       headers.Prefer = 'return=minimal';
     }
 
-    const response = await fetch(endpoint, {
-      method,
-      headers,
-      body: body !== null ? JSON.stringify(body) : undefined,
-    });
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 20000) : null;
+    let response;
+    try {
+      response = await fetch(endpoint, {
+        method,
+        headers,
+        body: body !== null ? JSON.stringify(body) : undefined,
+        signal: controller ? controller.signal : undefined,
+      });
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
@@ -1254,6 +1271,15 @@ export function ForeignTradeCRM() {
     }
     return response.json();
   };
+
+  // PostgREST caps each response (usually 1000 rows): page until a short page.
+  const fetchAllCloudCustomers = () =>
+    fetchAllPages((limit, offset) =>
+      supabaseRestRequest('customers', {
+        method: 'GET',
+        params: `select=id,payload,updated_at&order=updated_at.desc&limit=${limit}&offset=${offset}`,
+      })
+    );
 
   const buildCloudCustomerRow = (customerObj) => {
     const nowIso = customerObj.updatedAt || new Date().toISOString();
@@ -1274,65 +1300,121 @@ export function ForeignTradeCRM() {
     };
   };
 
+  const persistOutbox = () => {
+    setPendingSyncCount(Object.keys(outboxRef.current).length);
+    try {
+      localStorage.setItem('crm_v2_customer_outbox', JSON.stringify(outboxRef.current));
+    } catch (err) {
+      console.warn('保存待同步队列失败：', err);
+    }
+  };
+
+  // Every customer write goes through the persistent outbox first, stamped
+  // with a fresh updatedAt. Entries leave the outbox only after the cloud
+  // confirms, so a failed/offline write is retried instead of being wiped
+  // by the next 15s sync.
+  const enqueueOutbox = (customerList) => {
+    const stamped = (Array.isArray(customerList) ? customerList : [])
+      .filter((c) => c && c.id)
+      .map((c) => ({ ...c, updatedAt: new Date().toISOString() }));
+    stamped.forEach((customer) => {
+      outboxRef.current[customer.id] = {
+        customer,
+        queuedAt: new Date().toISOString(),
+        attempts: outboxRef.current[customer.id]?.attempts || 0,
+      };
+    });
+    if (stamped.length > 0) persistOutbox();
+    return stamped;
+  };
+
+  const flushOutbox = async () => {
+    if (!supabaseConfig.enabled) return { ok: true, failed: 0, localOnly: true };
+    if (outboxFlushRef.current) return outboxFlushRef.current;
+    const run = (async () => {
+      const entries = Object.values(outboxRef.current);
+      if (entries.length === 0) return { ok: true, failed: 0 };
+      setCloudSyncStatus('SYNCING');
+      let failed = 0;
+      for (const chunk of chunkArray(entries, 100)) {
+        try {
+          await supabaseRestRequest('customers', {
+            method: 'POST',
+            params: 'on_conflict=id',
+            body: chunk.map((entry) => buildCloudCustomerRow(entry.customer)),
+          });
+          chunk.forEach((entry) => {
+            const current = outboxRef.current[entry.customer.id];
+            // Keep the entry if it was edited again while this request flew.
+            if (current && current.customer.updatedAt === entry.customer.updatedAt) {
+              delete outboxRef.current[entry.customer.id];
+            }
+          });
+        } catch (err) {
+          failed += chunk.length;
+          chunk.forEach((entry) => {
+            const current = outboxRef.current[entry.customer.id];
+            if (current) current.attempts = (current.attempts || 0) + 1;
+          });
+          console.warn('客户同步到 Supabase 失败，已保留在待同步队列自动重试：', err);
+        }
+        persistOutbox();
+      }
+      if (failed > 0) {
+        setCloudSyncStatus('ERROR');
+        notifySyncError(`有 ${Object.keys(outboxRef.current).length} 条客户数据未能同步到云端，已保存在本机并将自动重试，请勿清除浏览器数据`);
+      } else {
+        setCloudSyncStatus('SYNCED');
+      }
+      return { ok: failed === 0, failed };
+    })();
+    outboxFlushRef.current = run;
+    try {
+      return await run;
+    } finally {
+      outboxFlushRef.current = null;
+    }
+  };
+
   const upsertCustomersBatchToCloud = async (customerList) => {
     const valid = (Array.isArray(customerList) ? customerList : []).filter((c) => c && c.id);
-    if (!supabaseConfig.enabled || valid.length === 0) return true;
-    try {
-      setCloudSyncStatus('SYNCING');
-      await supabaseRestRequest('customers', {
-        method: 'POST',
-        params: 'on_conflict=id',
-        body: valid.map(buildCloudCustomerRow),
-      });
-      setCloudSyncStatus('SYNCED');
-      return true;
-    } catch (err) {
-      console.warn('批量同步客户到 Supabase 失败（已保留本地存储）：', err);
-      setCloudSyncStatus('ERROR');
-      return false;
+    if (!supabaseConfig.enabled || valid.length === 0) {
+      return { ok: true, failed: 0, localOnly: !supabaseConfig.enabled };
     }
+    const stamped = enqueueOutbox(valid);
+    await flushOutbox();
+    const failed = stamped.filter((c) => outboxRef.current[c.id]).length;
+    return { ok: failed === 0, failed };
   };
 
   const upsertCustomerToCloud = async (customerObj) => {
-    if (!supabaseConfig.enabled || !customerObj?.id) return;
-    deletedCustomerIdsRef.current.delete(customerObj.id);
-    persistDeletedIds();
-    await upsertCustomersBatchToCloud([customerObj]);
+    if (!customerObj?.id) return { ok: false, failed: 1 };
+    return upsertCustomersBatchToCloud([customerObj]);
   };
 
-  // Supabase is the source of truth for shared customer records.
-  // Local-only rows are never automatically backfilled: they may be stale,
-  // deleted elsewhere, or demo data from an older browser session.
-  const mergeCustomersWithCloud = (_localList, cloudRows) => {
-    const cloudMap = new Map();
-    (Array.isArray(cloudRows) ? cloudRows : []).forEach((row) => {
-      const item = row?.payload;
-      if (!item || !item.id) return;
-      const mergedItem = row.updated_at && !item.updatedAt
-        ? { ...item, updatedAt: row.updated_at }
-        : item;
-      cloudMap.set(item.id, mergedItem);
-    });
-    return Array.from(cloudMap.values());
-  };
+  const DEMO_CUSTOMER_IDS = new Set(INITIAL_CUSTOMERS.map((c) => c.id));
 
-  const deleteCustomerFromCloud = async (customerId) => {
-    if (!supabaseConfig.enabled || !customerId) return;
-    try {
-      setCloudSyncStatus('SYNCING');
-      await supabaseRestRequest('customers', {
-        method: 'DELETE',
-        params: `id=eq.${encodeURIComponent(customerId)}`,
-      });
-      setCloudSyncStatus('SYNCED');
-    } catch (err) {
-      console.warn('从 Supabase 删除客户失败：', err);
-      setCloudSyncStatus('ERROR');
+  // Merge instead of replace: dirty (outbox) records and newer local edits
+  // survive the cloud snapshot. Local-only records that predate the outbox
+  // (created by an older version whose write failed) are recovered into the
+  // outbox instead of being silently dropped; bundled demo rows are not.
+  const mergeCustomersWithCloud = (localList, cloudRows) => {
+    const cloudIds = new Set(
+      (Array.isArray(cloudRows) ? cloudRows : [])
+        .map((row) => row?.payload?.id || row?.id)
+        .filter(Boolean)
+    );
+    const recoverable = (Array.isArray(localList) ? localList : []).filter(
+      (c) => c && c.id && !cloudIds.has(c.id) && !DEMO_CUSTOMER_IDS.has(c.id) && !outboxRef.current[c.id]
+    );
+    if (recoverable.length > 0 && supabaseConfig.enabled) {
+      enqueueOutbox(recoverable);
     }
+    return mergeCustomers(localList, cloudRows, new Set(Object.keys(outboxRef.current)));
   };
 
   const upsertMetaToCloud = async (metaKey, payloadObj) => {
-    if (!supabaseConfig.enabled || !metaKey) return;
+    if (!supabaseConfig.enabled || !metaKey) return false;
     try {
       await supabaseRestRequest('crm_meta', {
         method: 'POST',
@@ -1345,9 +1427,88 @@ export function ForeignTradeCRM() {
           },
         ],
       });
+      metaGuardRef.current.markUploaded(metaKey, payloadObj);
+      return true;
     } catch (err) {
+      metaGuardRef.current.markDirty(metaKey);
       console.warn(`同步配置 ${metaKey} 到 Supabase 失败：`, err);
+      setCloudSyncStatus('ERROR');
+      notifySyncError('配置（如业务员名单）未能同步到云端，已保留本机修改并将自动重试');
+      return false;
     }
+  };
+
+  // Debounced, serialized meta upload. Values equal to the last cloud
+  // snapshot (i.e. just pulled from cloud) are never uploaded back: this is
+  // what kills the sync echo that overwrote teammates' member changes.
+  const scheduleMetaUpload = (metaKey, value) => {
+    if (!supabaseConfig.enabled || !isCloudHydratedRef.current) return;
+    const state = metaUploadRef.current;
+    if (!metaGuardRef.current.hasSnapshot(metaKey)) {
+      // No cloud snapshot seen yet (init failed or key absent in cloud):
+      // never upload the local package blindly -- it may be stale cache or
+      // bundled demo data. Remember the baseline; only a later change from
+      // that baseline counts as a genuine local edit, uploaded once a cloud
+      // snapshot is known (see applyCloudMeta / sync seeding).
+      if (!(metaKey in state.baseline)) {
+        state.baseline[metaKey] = value;
+        return;
+      }
+      if (serializeMeta(value) === serializeMeta(state.baseline[metaKey])) {
+        metaGuardRef.current.clearDirty(metaKey);
+        delete state.pending[metaKey];
+        return;
+      }
+      state.pending[metaKey] = value;
+      metaGuardRef.current.markDirty(metaKey);
+      return;
+    }
+    state.pending[metaKey] = value;
+    if (!metaGuardRef.current.shouldUpload(metaKey, value)) {
+      metaGuardRef.current.clearDirty(metaKey);
+      delete state.pending[metaKey];
+      return;
+    }
+    metaGuardRef.current.markDirty(metaKey);
+    if (state.timers[metaKey]) clearTimeout(state.timers[metaKey]);
+    state.timers[metaKey] = setTimeout(async () => {
+      delete state.timers[metaKey];
+      if (state.inFlight[metaKey]) {
+        scheduleMetaUpload(metaKey, state.pending[metaKey]);
+        return;
+      }
+      const payload = state.pending[metaKey];
+      if (payload === undefined || !metaGuardRef.current.shouldUpload(metaKey, payload)) return;
+      state.inFlight[metaKey] = true;
+      try {
+        await upsertMetaToCloud(metaKey, payload);
+      } finally {
+        state.inFlight[metaKey] = false;
+      }
+      const latest = state.pending[metaKey];
+      if (latest !== undefined && metaGuardRef.current.shouldUpload(metaKey, latest)) {
+        scheduleMetaUpload(metaKey, latest);
+      } else {
+        delete state.pending[metaKey];
+      }
+    }, 500);
+  };
+
+  // Apply a cloud meta value unless this browser has an unsynced local edit
+  // for the same key; in that case keep local and retry the upload.
+  const applyCloudMeta = (metaKey, value, setter, saveLocal) => {
+    if (metaGuardRef.current.isDirty(metaKey)) {
+      // Record the cloud snapshot first so the pending local edit can now
+      // be uploaded against a known baseline instead of blindly.
+      metaGuardRef.current.markCloud(metaKey, value);
+      const pending = metaUploadRef.current.pending[metaKey];
+      if (pending !== undefined) scheduleMetaUpload(metaKey, pending);
+      return false;
+    }
+    metaGuardRef.current.markCloud(metaKey, value);
+    setter(value);
+    if (saveLocal) saveLocal(value);
+    return true;
   };
 
   useEffect(() => {
@@ -1373,6 +1534,8 @@ export function ForeignTradeCRM() {
     }
     const script = document.createElement('script');
     script.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+    script.integrity = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT';
+    script.crossOrigin = 'anonymous';
     script.async = true;
     script.onload = () => setXlsxReady(true);
     script.onerror = () => setXlsxReady(false);
@@ -1389,7 +1552,15 @@ export function ForeignTradeCRM() {
       if (!mounted) return;
       // When cloud sync is configured, do not display bundled demo customers
       // as if they were real records if this browser has no saved customer cache.
-      setCustomers(supabaseConfig.enabled && !data.hasSavedCustomers ? [] : data.customers);
+      // Unsynced outbox records must be visible immediately after a reload.
+      const outboxCustomers = Object.values(outboxRef.current).map((entry) => entry.customer);
+      const localCustomerMap = new Map(
+        (supabaseConfig.enabled && !data.hasSavedCustomers ? [] : data.customers).map((c) => [c.id, c])
+      );
+      outboxCustomers.forEach((c) => localCustomerMap.set(c.id, c));
+      const localCustomers = Array.from(localCustomerMap.values());
+      setCustomers(localCustomers);
+      setPendingSyncCount(outboxCustomers.length);
       setTeamMembers(data.teamMembers);
       setCurrentUserId(data.currentUserId);
       setTransferRequests(data.transferRequests);
@@ -1419,11 +1590,9 @@ export function ForeignTradeCRM() {
         setCloudSyncStatus('SYNCING');
         cloudSyncInFlightRef.current = true;
         try {
+          await flushOutbox();
           const [cloudCustomers, cloudMeta] = await Promise.all([
-            supabaseRestRequest('customers', {
-              method: 'GET',
-              params: 'select=id,payload,updated_at&order=updated_at.desc',
-            }),
+            fetchAllCloudCustomers(),
             supabaseRestRequest('crm_meta', {
               method: 'GET',
               params: 'select=meta_key,payload',
@@ -1437,11 +1606,11 @@ export function ForeignTradeCRM() {
             if (row?.meta_key) metaMap[row.meta_key] = row.payload;
           });
 
-          const cloudCustomerList = mergeCustomersWithCloud(data.customers, cloudCustomers);
+          const cloudCustomerList = mergeCustomersWithCloud(localCustomers, cloudCustomers);
           if (cloudCustomerList.length > 0) {
             setCustomers(cloudCustomerList);
             LocalStoreAdapter.saveCustomers(cloudCustomerList);
-          } else if (data.hasSavedCustomers && data.customers.length > 0) {
+          } else if (data.hasSavedCustomers && localCustomers.length > 0) {
             // An unexpectedly empty cloud table must not silently erase the local
             // cache. Stop customer hydration and require a deliberate recovery.
             throw new Error('Supabase 客户表返回空数据，但本地存在客户缓存；为防止误覆盖，已暂停同步。');
@@ -1449,53 +1618,84 @@ export function ForeignTradeCRM() {
             setCustomers([]);
             LocalStoreAdapter.saveCustomers([]);
           }
+          // Upload anything recovered into the outbox during the merge.
+          if (Object.keys(outboxRef.current).length > 0) flushOutbox();
 
+          // applyCloudMeta records the cloud snapshot so the upload effects
+          // below do not echo these values straight back to the cloud.
+          // Seeding only happens when the cloud has no value yet, and never
+          // with the bundled demo member list.
+          const isDemoMembers =
+            JSON.stringify(data.teamMembers) === JSON.stringify(INITIAL_TEAM_MEMBERS);
           if (Array.isArray(metaMap.team_members) && metaMap.team_members.length > 0) {
-            setTeamMembers(metaMap.team_members);
-          } else if (Array.isArray(data.teamMembers) && data.teamMembers.length > 0) {
+            applyCloudMeta('team_members', metaMap.team_members, setTeamMembers, (v) =>
+              LocalStoreAdapter.saveTeamMembers(v)
+            );
+          } else if (Array.isArray(data.teamMembers) && data.teamMembers.length > 0 && !isDemoMembers) {
             await upsertMetaToCloud('team_members', data.teamMembers);
           }
 
           if (Array.isArray(metaMap.transfer_requests)) {
-            setTransferRequests(metaMap.transfer_requests);
+            applyCloudMeta('transfer_requests', metaMap.transfer_requests, setTransferRequests, (v) =>
+              LocalStoreAdapter.saveTransferRequests(v)
+            );
           } else {
             await upsertMetaToCloud('transfer_requests', data.transferRequests || []);
           }
 
           if (Array.isArray(metaMap.scoring_dimensions) && metaMap.scoring_dimensions.length > 0) {
-            setScoringDimensions(metaMap.scoring_dimensions);
+            applyCloudMeta('scoring_dimensions', metaMap.scoring_dimensions, setScoringDimensions, (v) =>
+              LocalStoreAdapter.saveScoringConfig(v)
+            );
           } else {
             await upsertMetaToCloud('scoring_dimensions', data.scoringDimensions);
           }
 
           if (metaMap.code_rules && Array.isArray(metaMap.code_rules.countries)) {
-            setCodeRules(mergeWorldCountriesIntoRules(metaMap.code_rules));
+            applyCloudMeta(
+              'code_rules',
+              mergeWorldCountriesIntoRules(metaMap.code_rules),
+              setCodeRules,
+              (v) => LocalStoreAdapter.saveCodeRules(v)
+            );
           } else {
             await upsertMetaToCloud('code_rules', loadedCodeRules);
           }
 
           if (Array.isArray(metaMap.used_codes_history)) {
-            setUsedCodesHistory(metaMap.used_codes_history);
-            LocalStoreAdapter.saveUsedCodesHistory(metaMap.used_codes_history);
+            applyCloudMeta('used_codes_history', metaMap.used_codes_history, setUsedCodesHistory, (v) =>
+              LocalStoreAdapter.saveUsedCodesHistory(v)
+            );
           } else if (Array.isArray(data.usedCodesHistory)) {
             await upsertMetaToCloud('used_codes_history', data.usedCodesHistory);
           }
 
           if (metaMap.custom_fields_config) {
-            setCustomFieldsConfig(metaMap.custom_fields_config);
+            applyCloudMeta('custom_fields_config', metaMap.custom_fields_config, setCustomFieldsConfig, (v) =>
+              LocalStoreAdapter.saveCustomFieldsConfig(v)
+            );
           } else if (data.customFieldsConfig) {
             await upsertMetaToCloud('custom_fields_config', data.customFieldsConfig);
           }
 
           if (Array.isArray(metaMap.followup_methods) && metaMap.followup_methods.length > 0) {
-            setFollowupMethods(Array.from(new Set([...FOLLOWUP_METHODS, ...metaMap.followup_methods])));
+            applyCloudMeta(
+              'followup_methods',
+              Array.from(new Set([...FOLLOWUP_METHODS, ...metaMap.followup_methods])),
+              setFollowupMethods
+            );
           }
 
           isCloudHydratedRef.current = true;
-          setCloudSyncStatus('SYNCED');
+          setCloudSyncStatus(
+            Object.keys(outboxRef.current).length > 0 ? 'ERROR' : 'SYNCED'
+          );
         } catch (err) {
-          console.warn('初始化同步 Supabase 失败，已暂停云端客户写入：', err);
+          console.warn('初始化同步 Supabase 失败，已保留本地数据并暂停覆盖：', err);
           setCloudSyncStatus('ERROR');
+          notifySyncError('云端同步失败：当前显示的是本机缓存数据，修改会保存在本机并在联网后自动重试');
+          // Allow local edits to queue for upload once the cloud is back.
+          isCloudHydratedRef.current = true;
         } finally {
           cloudSyncInFlightRef.current = false;
         }
@@ -1515,18 +1715,18 @@ export function ForeignTradeCRM() {
     cloudSyncInFlightRef.current = true;
     try {
       setCloudSyncStatus('SYNCING');
+      // Push pending local writes first so the pull below already contains
+      // them; anything that still fails stays dirty and is merge-protected.
+      await flushOutbox();
       const [cloudCustomers, cloudMeta] = await Promise.all([
-        supabaseRestRequest('customers', {
-          method: 'GET',
-          params: 'select=id,payload,updated_at&order=updated_at.desc',
-        }),
+        fetchAllCloudCustomers(),
         supabaseRestRequest('crm_meta', {
           method: 'GET',
           params: 'select=meta_key,payload',
         }),
       ]);
 
-      const cloudCustomerList = mergeCustomersWithCloud([], cloudCustomers);
+      const cloudCustomerList = mergeCustomersWithCloud(customersRef.current, cloudCustomers);
       if (cloudCustomerList.length === 0 && customersRef.current.length > 0) {
         throw new Error('Supabase 客户表返回空数据，但本地存在客户；为防止误清空，已暂停同步。');
       }
@@ -1536,49 +1736,87 @@ export function ForeignTradeCRM() {
         if (row?.meta_key) metaMap[row.meta_key] = row.payload;
       });
 
-      isApplyingCloudSyncRef.current = true;
-      try {
-        setCustomers(cloudCustomerList);
-        LocalStoreAdapter.saveCustomers(cloudCustomerList);
-        if (Array.isArray(metaMap.team_members) && metaMap.team_members.length > 0) {
-          setTeamMembers(metaMap.team_members);
-          LocalStoreAdapter.saveTeamMembers(metaMap.team_members);
-        }
-        if (Array.isArray(metaMap.transfer_requests)) {
-          setTransferRequests(metaMap.transfer_requests);
-          LocalStoreAdapter.saveTransferRequests(metaMap.transfer_requests);
-        }
-        if (Array.isArray(metaMap.scoring_dimensions) && metaMap.scoring_dimensions.length > 0) {
-          setScoringDimensions(metaMap.scoring_dimensions);
-          LocalStoreAdapter.saveScoringConfig(metaMap.scoring_dimensions);
-        }
-        if (metaMap.code_rules && Array.isArray(metaMap.code_rules.countries)) {
-          const mergedRules = mergeWorldCountriesIntoRules(metaMap.code_rules);
-          setCodeRules(mergedRules);
-          LocalStoreAdapter.saveCodeRules(mergedRules);
-        }
-        if (Array.isArray(metaMap.used_codes_history)) {
-          setUsedCodesHistory(metaMap.used_codes_history);
-          LocalStoreAdapter.saveUsedCodesHistory(metaMap.used_codes_history);
-        }
-        if (metaMap.custom_fields_config) {
-          setCustomFieldsConfig(metaMap.custom_fields_config);
-          LocalStoreAdapter.saveCustomFieldsConfig(metaMap.custom_fields_config);
-        }
-        if (Array.isArray(metaMap.followup_methods) && metaMap.followup_methods.length > 0) {
-          setFollowupMethods(Array.from(new Set([...FOLLOWUP_METHODS, ...metaMap.followup_methods])));
-        }
-      } finally {
-        isApplyingCloudSyncRef.current = false;
+      setCustomers(cloudCustomerList);
+      LocalStoreAdapter.saveCustomers(cloudCustomerList);
+      if (Array.isArray(metaMap.team_members) && metaMap.team_members.length > 0) {
+        applyCloudMeta('team_members', metaMap.team_members, setTeamMembers, (v) =>
+          LocalStoreAdapter.saveTeamMembers(v)
+        );
+      }
+      if (Array.isArray(metaMap.transfer_requests)) {
+        applyCloudMeta('transfer_requests', metaMap.transfer_requests, setTransferRequests, (v) =>
+          LocalStoreAdapter.saveTransferRequests(v)
+        );
+      }
+      if (Array.isArray(metaMap.scoring_dimensions) && metaMap.scoring_dimensions.length > 0) {
+        applyCloudMeta('scoring_dimensions', metaMap.scoring_dimensions, setScoringDimensions, (v) =>
+          LocalStoreAdapter.saveScoringConfig(v)
+        );
+      }
+      if (metaMap.code_rules && Array.isArray(metaMap.code_rules.countries)) {
+        applyCloudMeta(
+          'code_rules',
+          mergeWorldCountriesIntoRules(metaMap.code_rules),
+          setCodeRules,
+          (v) => LocalStoreAdapter.saveCodeRules(v)
+        );
+      }
+      if (Array.isArray(metaMap.used_codes_history)) {
+        applyCloudMeta('used_codes_history', metaMap.used_codes_history, setUsedCodesHistory, (v) =>
+          LocalStoreAdapter.saveUsedCodesHistory(v)
+        );
+      }
+      if (metaMap.custom_fields_config) {
+        applyCloudMeta('custom_fields_config', metaMap.custom_fields_config, setCustomFieldsConfig, (v) =>
+          LocalStoreAdapter.saveCustomFieldsConfig(v)
+        );
+      }
+      if (Array.isArray(metaMap.followup_methods) && metaMap.followup_methods.length > 0) {
+        applyCloudMeta(
+          'followup_methods',
+          Array.from(new Set([...FOLLOWUP_METHODS, ...metaMap.followup_methods])),
+          setFollowupMethods
+        );
       }
 
+      // Keys absent in cloud: seed from a pending edit or the local baseline
+      // (but never the bundled demo member list).
+      Object.keys({ ...metaUploadRef.current.baseline, ...metaUploadRef.current.pending }).forEach(
+        (metaKey) => {
+          if (metaKey in metaMap) return;
+          const candidate =
+            metaUploadRef.current.pending[metaKey] ?? metaUploadRef.current.baseline[metaKey];
+          if (candidate === undefined) return;
+          if (
+            metaKey === 'team_members' &&
+            JSON.stringify(candidate) === JSON.stringify(INITIAL_TEAM_MEMBERS)
+          ) {
+            return;
+          }
+          metaGuardRef.current.markCloud(metaKey, null);
+          scheduleMetaUpload(metaKey, candidate);
+        }
+      );
+
+      if (Object.keys(outboxRef.current).length > 0) flushOutbox();
       isCloudHydratedRef.current = true;
-      setCloudSyncStatus('SYNCED');
-      if (showNotice) showToast('已从云端同步最新数据');
+      const pending = Object.keys(outboxRef.current).length;
+      setCloudSyncStatus(pending > 0 ? 'ERROR' : 'SYNCED');
+      if (showNotice) {
+        if (pending > 0) {
+          showToast(`已同步云端数据，仍有 ${pending} 条本机数据待上传（将自动重试）`, 'warning');
+        } else {
+          showToast('已从云端同步最新数据');
+        }
+      }
     } catch (err) {
       console.warn('自动同步 Supabase 失败，已保留本地客户缓存：', err);
       setCloudSyncStatus('ERROR');
-      if (showNotice) showToast('云端同步失败，已暂停覆盖本地数据', 'error');
+      if (showNotice) {
+        showToast('云端同步失败，已暂停覆盖本地数据', 'error');
+      } else {
+        notifySyncError('云端同步失败：当前显示本机缓存，修改会保存在本机并自动重试');
+      }
     } finally {
       cloudSyncInFlightRef.current = false;
     }
@@ -1591,6 +1829,7 @@ export function ForeignTradeCRM() {
       syncFromCloud(false);
     };
     window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     const timer = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
@@ -1599,6 +1838,7 @@ export function ForeignTradeCRM() {
     }, 15000);
     return () => {
       window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       clearInterval(timer);
     };
@@ -1612,9 +1852,7 @@ export function ForeignTradeCRM() {
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveTeamMembers(teamMembers);
-      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
-        upsertMetaToCloud('team_members', teamMembers);
-      }
+      scheduleMetaUpload('team_members', teamMembers);
     }
   }, [teamMembers, loadingData, supabaseConfig.enabled]);
 
@@ -1625,45 +1863,35 @@ export function ForeignTradeCRM() {
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveTransferRequests(transferRequests);
-      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
-        upsertMetaToCloud('transfer_requests', transferRequests);
-      }
+      scheduleMetaUpload('transfer_requests', transferRequests);
     }
   }, [transferRequests, loadingData, supabaseConfig.enabled]);
 
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveScoringConfig(scoringDimensions);
-      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
-        upsertMetaToCloud('scoring_dimensions', scoringDimensions);
-      }
+      scheduleMetaUpload('scoring_dimensions', scoringDimensions);
     }
   }, [scoringDimensions, loadingData, supabaseConfig.enabled]);
 
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveCodeRules(codeRules);
-      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
-        upsertMetaToCloud('code_rules', codeRules);
-      }
+      scheduleMetaUpload('code_rules', codeRules);
     }
   }, [codeRules, loadingData, supabaseConfig.enabled]);
 
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveUsedCodesHistory(usedCodesHistory);
-      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
-        upsertMetaToCloud('used_codes_history', usedCodesHistory);
-      }
+      scheduleMetaUpload('used_codes_history', usedCodesHistory);
     }
   }, [usedCodesHistory, loadingData, supabaseConfig.enabled]);
 
   useEffect(() => {
     if (!loadingData) {
       LocalStoreAdapter.saveCustomFieldsConfig(customFieldsConfig);
-      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
-        upsertMetaToCloud('custom_fields_config', customFieldsConfig);
-      }
+      scheduleMetaUpload('custom_fields_config', customFieldsConfig);
     }
   }, [customFieldsConfig, loadingData, supabaseConfig.enabled]);
 
@@ -1672,9 +1900,7 @@ export function ForeignTradeCRM() {
       writePersistentItem(STORAGE_KEYS.FOLLOWUP_METHODS, followupMethods).catch((e) => {
         console.error('保存跟进方式失败：', e);
       });
-      if (supabaseConfig.enabled && isCloudHydratedRef.current && !isApplyingCloudSyncRef.current) {
-        upsertMetaToCloud('followup_methods', followupMethods);
-      }
+      scheduleMetaUpload('followup_methods', followupMethods);
     }
   }, [followupMethods, loadingData, supabaseConfig.enabled]);
 
@@ -1691,14 +1917,84 @@ export function ForeignTradeCRM() {
     return cleaned;
   };
 
+  // Never fall back to teamMembers[0] (usually the admin): if the current
+  // account was deleted, force a fresh login instead of silently becoming admin.
+  const currentProfile = useMemo(() => {
+    return teamMembers.find((m) => m.id === currentUserId) || null;
+  }, [teamMembers, currentUserId]);
+
+  const isAdmin = currentProfile?.role === 'ADMIN';
+  const currentProfileId = currentProfile?.id || '';
+  const teamMemberCount = teamMembers.length;
+
+  const isAuthLocked = useMemo(() => {
+    if (loadingData) return false;
+    if (!currentProfile) return teamMemberCount > 0;
+    if (!currentProfile.password) return false;
+    if (isSessionVerified === currentProfile.id) return false;
+    try {
+      const savedAuth = localStorage.getItem('crm_v2_verified_auth') || '';
+      if (savedAuth === `${currentProfile.id}:${currentProfile.password}`) {
+        return false;
+      }
+    } catch {
+      // ignore storage error
+    }
+    return true;
+  }, [loadingData, currentProfile, isSessionVerified, teamMemberCount]);
+
+  useEffect(() => {
+    if (isAuthLocked && !loginGateSelectedId) {
+      const fallbackId = currentProfile?.id || teamMembers[0]?.id;
+      if (fallbackId) setLoginGateSelectedId(fallbackId);
+    }
+  }, [isAuthLocked, loginGateSelectedId, currentProfile, teamMembers]);
+
+  const handleLoginGateSubmit = (e) => {
+    e.preventDefault();
+    const target = teamMembers.find((m) => m.id === loginGateSelectedId) || currentProfile || teamMembers[0];
+    if (!target) return;
+    if (target.password && loginGatePassword !== target.password) {
+      showToast('密码错误，请重试', 'error');
+      return;
+    }
+    try {
+      localStorage.setItem('crm_v2_verified_auth', `${target.id}:${target.password || ''}`);
+    } catch {
+      // ignore
+    }
+    setCurrentUserId(target.id);
+    setFilterOwner('ALL');
+    setIsSessionVerified(target.id);
+    setLoginGatePassword('');
+    showToast(`欢迎回来，${target.name}`);
+  };
+
+  // Success toast only after cloud confirms; otherwise say plainly that the
+  // record is saved locally and queued for automatic retry.
+  const reportCustomerWrite = async (writePromise, successMessage) => {
+    const result = await writePromise;
+    if (!supabaseConfig.enabled || result?.ok) {
+      showToast(successMessage);
+    } else {
+      showToast(`${successMessage}（云端未确认，已保存在本机并将自动同步）`, 'warning');
+    }
+    return result;
+  };
+
   const handleExportBackup = () => {
+    if (!isAdmin) {
+      showToast('仅管理员可导出完整数据备份', 'warning');
+      return;
+    }
     const backup = {
       app: 'GlobalTrade CRM',
       schemaVersion: 2,
       exportedAt: new Date().toISOString(),
+      passwordsStripped: true,
       data: {
         customers,
-        teamMembers,
+        teamMembers: stripMemberPasswords(teamMembers),
         currentUserId,
         transferRequests,
         scoringDimensions,
@@ -1722,7 +2018,15 @@ export function ForeignTradeCRM() {
     const restoredUsedHistory = Array.from(
       getAllAllocatedCodes(data.customers, Array.isArray(data.usedCodesHistory) ? data.usedCodesHistory : [])
     );
-    const nextUserId = data.currentUserId || data.teamMembers[0]?.id || INITIAL_TEAM_MEMBERS[0].id;
+    // New backups contain no passwords: keep current passwords by member id
+    // so restoring never locks anyone out or rolls a password back.
+    const restoredMembers = mergeRestoredMembers(data.teamMembers, teamMembers);
+    const nextUserId =
+      restoredMembers.find((m) => m.id === currentUserId)?.id ||
+      restoredMembers.find((m) => m.id === data.currentUserId)?.id ||
+      restoredMembers.find((m) => m.role === 'ADMIN')?.id ||
+      restoredMembers[0]?.id ||
+      INITIAL_TEAM_MEMBERS[0].id;
     const nextCodeRules = mergeWorldCountriesIntoRules(data.codeRules || DEFAULT_CODE_RULES_CONFIG);
     const nextCustomFields =
       data.customFieldsConfig || JSON.parse(JSON.stringify(DEFAULT_CUSTOM_FIELDS_CONFIG));
@@ -1732,7 +2036,7 @@ export function ForeignTradeCRM() {
 
     await Promise.all([
       writePersistentItem(STORAGE_KEYS.CUSTOMERS, data.customers),
-      writePersistentItem(STORAGE_KEYS.TEAM_MEMBERS, data.teamMembers),
+      writePersistentItem(STORAGE_KEYS.TEAM_MEMBERS, restoredMembers),
       writePersistentItem(STORAGE_KEYS.CURRENT_USER_ID, nextUserId),
       writePersistentItem(STORAGE_KEYS.TRANSFER_REQUESTS, data.transferRequests),
       writePersistentItem(STORAGE_KEYS.SCORING_CONFIG, data.scoringDimensions),
@@ -1743,10 +2047,10 @@ export function ForeignTradeCRM() {
     ]);
 
     setCustomers(data.customers);
-    if (supabaseConfig.enabled) {
-      upsertCustomersBatchToCloud(data.customers);
-    }
-    setTeamMembers(data.teamMembers);
+    const writeResult = supabaseConfig.enabled
+      ? await upsertCustomersBatchToCloud(data.customers)
+      : { ok: true, failed: 0 };
+    setTeamMembers(restoredMembers);
     setCurrentUserId(nextUserId);
     setTransferRequests(data.transferRequests);
     setScoringDimensions(data.scoringDimensions);
@@ -1754,12 +2058,24 @@ export function ForeignTradeCRM() {
     setCodeRules(nextCodeRules);
     setCustomFieldsConfig(nextCustomFields);
     setFollowupMethods(nextFollowupMethods);
-    showToast(`备份恢复成功（${parsed.exportedAt ? parsed.exportedAt.slice(0, 10) : '已同步'}）`);
+    if (writeResult.ok) {
+      showToast(`备份恢复成功（${parsed.exportedAt ? parsed.exportedAt.slice(0, 10) : '已同步'}）`);
+    } else {
+      showToast(
+        `备份已恢复到本机，但有 ${writeResult.failed} 条客户未能同步到云端，将自动重试`,
+        'warning'
+      );
+    }
   };
 
   const handleRestoreBackupFile = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (!isAdmin) {
+      showToast('仅管理员可恢复备份', 'warning');
+      if (backupInputRef.current) backupInputRef.current.value = '';
+      return;
+    }
     try {
       const parsed = JSON.parse(await file.text());
       const data = parsed?.data || parsed;
@@ -1771,7 +2087,7 @@ export function ForeignTradeCRM() {
       if (!valid) throw new Error('备份文件缺少必要数据，未执行恢复。');
       setConfirmDialog({
         title: '确认从备份恢复数据',
-        description: `备份时间：${parsed.exportedAt || '未知'} · 客户数量：${data.customers.length} 条。恢复将替换当前浏览器内的客户、成员、审批与规则配置，建议先导出当前备份。`,
+        description: `备份时间：${parsed.exportedAt || '未知'} · 客户数量：${data.customers.length} 条。恢复将替换成员、审批与规则配置并把备份客户写入云端（云端多出的客户不会被删除，下次同步仍会出现）。建议先导出当前备份。`,
         confirmText: '确认恢复',
         onConfirm: async () => {
           setConfirmDialog(null);
@@ -1786,51 +2102,6 @@ export function ForeignTradeCRM() {
     }
   };
 
-  const currentProfile = useMemo(() => {
-    return teamMembers.find((m) => m.id === currentUserId) || teamMembers[0];
-  }, [teamMembers, currentUserId]);
-
-  const isAdmin = currentProfile?.role === 'ADMIN';
-
-  const isAuthLocked = useMemo(() => {
-    if (loadingData) return false;
-    if (!currentProfile?.password) return false;
-    try {
-      const savedAuth = localStorage.getItem('crm_v2_verified_auth') || '';
-      if (savedAuth === `${currentProfile.id}:${currentProfile.password}`) {
-        return false;
-      }
-    } catch {
-      // ignore storage error
-    }
-    return !isSessionVerified;
-  }, [loadingData, currentProfile, isSessionVerified]);
-
-  useEffect(() => {
-    if (isAuthLocked && !loginGateSelectedId && currentProfile?.id) {
-      setLoginGateSelectedId(currentProfile.id);
-    }
-  }, [isAuthLocked, loginGateSelectedId, currentProfile]);
-
-  const handleLoginGateSubmit = (e) => {
-    e.preventDefault();
-    const target = teamMembers.find((m) => m.id === loginGateSelectedId) || currentProfile;
-    if (!target) return;
-    if (target.password && loginGatePassword !== target.password) {
-      showToast('密码错误，请重试', 'error');
-      return;
-    }
-    try {
-      localStorage.setItem('crm_v2_verified_auth', `${target.id}:${target.password || ''}`);
-    } catch {
-      // ignore
-    }
-    setCurrentUserId(target.id);
-    setFilterOwner('ALL');
-    setIsSessionVerified(true);
-    setLoginGatePassword('');
-    showToast(`欢迎回来，${target.name}`);
-  };
 
   const activeCustomers = useMemo(
     () => customers.filter((c) => !c.isDeleted),
@@ -1840,13 +2111,13 @@ export function ForeignTradeCRM() {
   const deletedCustomers = useMemo(() => {
     const list = customers.filter((c) => Boolean(c.isDeleted));
     if (isAdmin) return list;
-    return list.filter((c) => c.ownerId === currentProfile.id);
-  }, [customers, isAdmin, currentProfile]);
+    return list.filter((c) => c.ownerId === currentProfileId);
+  }, [customers, isAdmin, currentProfileId]);
 
   const visibleCustomers = useMemo(() => {
     if (isAdmin) return activeCustomers;
-    return activeCustomers.filter((c) => c.ownerId === currentProfile.id);
-  }, [activeCustomers, isAdmin, currentProfile]);
+    return activeCustomers.filter((c) => c.ownerId === currentProfileId);
+  }, [activeCustomers, isAdmin, currentProfileId]);
 
   const dashboardStats = useMemo(() => {
     let todayCount = 0;
@@ -1995,21 +2266,23 @@ export function ForeignTradeCRM() {
   };
 
   const handleSnoozeFollowup = (customerId, days = 1) => {
-    setCustomers((prev) =>
-      prev.map((c) => {
-        if (c.id !== customerId) return c;
-        const baseDate = c.nextFollowup && c.nextFollowup >= getTodayStr() ? c.nextFollowup : getTodayStr();
-        const d = new Date(`${baseDate}T00:00:00`);
-        d.setDate(d.getDate() + days);
-        const nextStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-          d.getDate()
-        ).padStart(2, '0')}`;
-        const updated = { ...c, nextFollowup: nextStr };
-        if (supabaseConfig.enabled) upsertCustomerToCloud(updated);
-        return updated;
-      })
+    const existing = customersRef.current.find((c) => c.id === customerId);
+    if (!existing) return;
+    const baseDate =
+      existing.nextFollowup && existing.nextFollowup >= getTodayStr()
+        ? existing.nextFollowup
+        : getTodayStr();
+    const d = new Date(`${baseDate}T00:00:00`);
+    d.setDate(d.getDate() + days);
+    const nextStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`;
+    const updated = { ...existing, nextFollowup: nextStr };
+    setCustomers((prev) => prev.map((c) => (c.id === customerId ? updated : c)));
+    reportCustomerWrite(
+      upsertCustomerToCloud(updated),
+      `已将下次跟进日期延后 ${days} 天`
     );
-    showToast(`已将下次跟进日期延后 ${days} 天`);
   };
 
   const handleSaveCustomer = (formState) => {
@@ -2017,41 +2290,39 @@ export function ForeignTradeCRM() {
     const tier = formState.manualSuperTier ? 'S+' : calculateTierFromScore(score);
 
     if (editingCustomer) {
-      setCustomers((prev) =>
-        prev.map((c) => {
-          if (c.id !== editingCustomer.id) return c;
-          const updated = {
-            ...c,
-            customerCode: String(formState.customerCode || '').trim() || c.customerCode,
-            companyName: formState.companyName,
-            contactName: formState.contactName,
-            jobTitle: formState.jobTitle,
-            phone: formState.phone,
-            email: formState.email,
-            country: formState.country,
-            estimatedQuantity: formState.estimatedQuantity,
-            productInterest: formState.productInterest,
-            source: formState.source,
-            stage: formState.stage,
-            createdAt: formState.createdAt || c.createdAt || getTodayStr(),
-            nextFollowup: formState.nextFollowup,
-            notes: formState.notes,
-            customValues: formState.customValues || {},
-            scoringSelections: formState.scoringSelections,
-            manualSuperTier: Boolean(formState.manualSuperTier),
-            score,
-            tier,
-          };
-          if (supabaseConfig.enabled) upsertCustomerToCloud(updated);
-          return updated;
-        })
-      );
+      const existing =
+        customersRef.current.find((c) => c.id === editingCustomer.id) || editingCustomer;
+      const updated = {
+        ...existing,
+        customerCode: String(formState.customerCode || '').trim() || existing.customerCode,
+        companyName: formState.companyName,
+        contactName: formState.contactName,
+        jobTitle: formState.jobTitle,
+        phone: formState.phone,
+        email: formState.email,
+        country: formState.country,
+        estimatedQuantity: formState.estimatedQuantity,
+        productInterest: formState.productInterest,
+        source: formState.source,
+        stage: formState.stage,
+        createdAt: formState.createdAt || existing.createdAt || getTodayStr(),
+        nextFollowup: formState.nextFollowup,
+        notes: formState.notes,
+        customValues: formState.customValues || {},
+        scoringSelections: formState.scoringSelections,
+        manualSuperTier: Boolean(formState.manualSuperTier),
+        score,
+        tier,
+      };
+      setCustomers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       if (formState.customerCode && formState.customerCode.trim()) {
-        setUsedCodesHistory((prev) => Array.from(new Set([...prev, formState.customerCode.trim().toUpperCase()])));
+        setUsedCodesHistory((prev) =>
+          Array.from(new Set([...prev, formState.customerCode.trim().toUpperCase()]))
+        );
       }
       setEditingCustomer(null);
       setIsCustomerModalOpen(false);
-      showToast('已更新客户档案');
+      reportCustomerWrite(upsertCustomerToCloud(updated), '已更新客户档案');
       return;
     }
 
@@ -2066,7 +2337,7 @@ export function ForeignTradeCRM() {
     const finalCustomerCode = String(formState.customerCode || '').trim() || allocation.code;
 
     const newCustomer = {
-      id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: newId('cust'),
       customerCode: finalCustomerCode,
       companyName: formState.companyName,
       contactName: formState.contactName,
@@ -2093,7 +2364,6 @@ export function ForeignTradeCRM() {
     };
 
     setCustomers((prev) => [newCustomer, ...prev]);
-    if (supabaseConfig.enabled) upsertCustomerToCloud(newCustomer);
     setUsedCodesHistory((prev) => Array.from(new Set([...prev, finalCustomerCode.toUpperCase()])));
 
     if (resolved.matchedRule) {
@@ -2111,7 +2381,7 @@ export function ForeignTradeCRM() {
         countries: [
           ...(prev.countries || []),
           {
-            id: `c_auto_${Date.now()}`,
+            id: newId('c_auto'),
             country: resolved.country,
             code: resolved.code,
             nextSeq: allocation.nextSeqAfterAllocation,
@@ -2121,7 +2391,10 @@ export function ForeignTradeCRM() {
     }
 
     setIsCustomerModalOpen(false);
-    showToast(`已创建客户并分配编号 ${finalCustomerCode}`);
+    reportCustomerWrite(
+      upsertCustomerToCloud(newCustomer),
+      `已创建客户并分配编号 ${finalCustomerCode}`
+    );
   };
 
   const handleDeleteCustomer = (customer) => {
@@ -2147,11 +2420,10 @@ export function ForeignTradeCRM() {
           updatedAt: nowIso,
         };
         setCustomers((prev) => prev.map((c) => (c.id === customer.id ? softDeleted : c)));
-        if (supabaseConfig.enabled) upsertCustomerToCloud(softDeleted);
         if (selectedCustomerDrawer?.id === customer.id) {
           setSelectedCustomerDrawer(null);
         }
-        showToast('已移入回收站，可随时一键恢复');
+        reportCustomerWrite(upsertCustomerToCloud(softDeleted), '已移入回收站，可随时一键恢复');
       },
     });
   };
@@ -2166,99 +2438,91 @@ export function ForeignTradeCRM() {
       updatedAt: nowIso,
     };
     setCustomers((prev) => prev.map((c) => (c.id === customer.id ? restored : c)));
-    if (supabaseConfig.enabled) upsertCustomerToCloud(restored);
-    showToast(`已恢复客户「${customer.companyName || customer.contactName || '未命名'}」`);
+    reportCustomerWrite(
+      upsertCustomerToCloud(restored),
+      `已恢复客户「${customer.companyName || customer.contactName || '未命名'}」`
+    );
   };
 
   const sortFollowupsDesc = (list = []) =>
     [...list].sort((a, b) => String(b?.date || '').localeCompare(String(a?.date || '')));
 
+  const applyCustomerUpdate = (updated, successMessage) => {
+    setCustomers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    if (selectedCustomerDrawer?.id === updated.id) {
+      setSelectedCustomerDrawer(updated);
+    }
+    reportCustomerWrite(upsertCustomerToCloud(updated), successMessage);
+  };
+
   const handleAddFollowup = (customerId, { followupDateTime, method, stageAfter, summary, nextDate }) => {
+    const existing = customersRef.current.find((c) => c.id === customerId);
+    if (!existing) return;
     const displayDate = followupDateTime ? followupDateTime.replace('T', ' ') : `${getTodayStr()} 09:00`;
     const newEntry = {
-      id: `f_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      id: newId('f'),
       date: displayDate,
       method,
       stageAfter,
       summary: summary.trim(),
       nextDate: nextDate || '',
     };
-
-    setCustomers((prev) =>
-      prev.map((c) => {
-        if (c.id !== customerId) return c;
-        const sortedFollowups = sortFollowupsDesc([newEntry, ...(c.followups || [])]);
-        const latestDate = sortedFollowups[0]?.date?.slice(0, 10) || (followupDateTime || getTodayStr()).slice(0, 10);
-        const updated = {
-          ...c,
-          stage: stageAfter || c.stage,
-          lastContact: latestDate,
-          nextFollowup: nextDate !== undefined ? nextDate : c.nextFollowup,
-          followups: sortedFollowups,
-        };
-        if (supabaseConfig.enabled) upsertCustomerToCloud(updated);
-        if (selectedCustomerDrawer?.id === customerId) {
-          setSelectedCustomerDrawer(updated);
-        }
-        return updated;
-      })
+    const sortedFollowups = sortFollowupsDesc([newEntry, ...(existing.followups || [])]);
+    const latestDate =
+      sortedFollowups[0]?.date?.slice(0, 10) || (followupDateTime || getTodayStr()).slice(0, 10);
+    applyCustomerUpdate(
+      {
+        ...existing,
+        stage: stageAfter || existing.stage,
+        lastContact: latestDate,
+        nextFollowup: nextDate !== undefined ? nextDate : existing.nextFollowup,
+        followups: sortedFollowups,
+      },
+      '已保存跟进记录'
     );
-    showToast('已保存跟进记录');
   };
 
   const handleUpdateFollowup = (customerId, entryId, { followupDateTime, method, stageAfter, summary, nextDate }) => {
+    const existing = customersRef.current.find((c) => c.id === customerId);
+    if (!existing) return;
     const displayDate = followupDateTime ? followupDateTime.replace('T', ' ') : `${getTodayStr()} 09:00`;
-    setCustomers((prev) =>
-      prev.map((c) => {
-        if (c.id !== customerId) return c;
-        const nextList = (c.followups || []).map((item) =>
-          item.id === entryId
-            ? {
-                ...item,
-                date: displayDate,
-                method,
-                stageAfter,
-                summary: summary.trim(),
-                nextDate: nextDate || '',
-              }
-            : item
-        );
-        const sortedFollowups = sortFollowupsDesc(nextList);
-        const latestDate = sortedFollowups[0]?.date?.slice(0, 10) || c.lastContact;
-        const updated = {
-          ...c,
-          lastContact: latestDate,
-          followups: sortedFollowups,
-        };
-        if (supabaseConfig.enabled) upsertCustomerToCloud(updated);
-        if (selectedCustomerDrawer?.id === customerId) {
-          setSelectedCustomerDrawer(updated);
-        }
-        return updated;
-      })
+    const nextList = (existing.followups || []).map((item) =>
+      item.id === entryId
+        ? {
+            ...item,
+            date: displayDate,
+            method,
+            stageAfter,
+            summary: summary.trim(),
+            nextDate: nextDate || '',
+          }
+        : item
     );
-    showToast('已更新跟进记录');
+    const sortedFollowups = sortFollowupsDesc(nextList);
+    applyCustomerUpdate(
+      {
+        ...existing,
+        lastContact: sortedFollowups[0]?.date?.slice(0, 10) || existing.lastContact,
+        followups: sortedFollowups,
+      },
+      '已更新跟进记录'
+    );
   };
 
   const handleDeleteFollowup = (customerId, entryId) => {
-    setCustomers((prev) =>
-      prev.map((c) => {
-        if (c.id !== customerId) return c;
-        const sortedFollowups = sortFollowupsDesc((c.followups || []).filter((item) => item.id !== entryId));
-        const latestDate = sortedFollowups[0]?.date?.slice(0, 10) || c.createdAt || getTodayStr();
-        const updated = {
-          ...c,
-          lastContact: latestDate,
-          followups: sortedFollowups,
-        };
-        if (supabaseConfig.enabled) upsertCustomerToCloud(updated);
-        if (selectedCustomerDrawer?.id === customerId) {
-          setSelectedCustomerDrawer(updated);
-        }
-        return updated;
-      })
+    const existing = customersRef.current.find((c) => c.id === customerId);
+    if (!existing) return;
+    const sortedFollowups = sortFollowupsDesc(
+      (existing.followups || []).filter((item) => item.id !== entryId)
     );
-    showToast('已删除该条跟进记录');
+    applyCustomerUpdate(
+      {
+        ...existing,
+        lastContact: sortedFollowups[0]?.date?.slice(0, 10) || existing.createdAt || getTodayStr(),
+        followups: sortedFollowups,
+      },
+      '已删除该条跟进记录'
+    );
   };
 
   const handleTransferSubmit = (customer, targetMemberId, reason) => {
@@ -2266,21 +2530,19 @@ export function ForeignTradeCRM() {
     if (!targetMember) return;
 
     if (isAdmin) {
-      setCustomers((prev) =>
-        prev.map((c) => {
-          if (c.id !== customer.id) return c;
-          const updated = { ...c, ownerId: targetMember.id, ownerName: targetMember.name };
-          if (supabaseConfig.enabled) upsertCustomerToCloud(updated);
-          return updated;
-        })
-      );
+      const existing = customersRef.current.find((c) => c.id === customer.id) || customer;
+      const updated = { ...existing, ownerId: targetMember.id, ownerName: targetMember.name };
+      setCustomers((prev) => prev.map((c) => (c.id === customer.id ? updated : c)));
       setTransferModalCustomer(null);
-      showToast(`已将客户归属调整为 ${targetMember.name}`);
+      reportCustomerWrite(
+        upsertCustomerToCloud(updated),
+        `已将客户归属调整为 ${targetMember.name}`
+      );
       return;
     }
 
     const requestItem = {
-      id: `tr_${Date.now()}`,
+      id: newId('tr'),
       customerId: customer.id,
       customerName: customer.companyName || customer.contactName || '未命名客户',
       fromOwnerId: customer.ownerId,
@@ -2299,18 +2561,20 @@ export function ForeignTradeCRM() {
   const handleApproveTransfer = (requestId) => {
     const req = transferRequests.find((r) => r.id === requestId);
     if (!req) return;
-    setCustomers((prev) =>
-      prev.map((c) => {
-        if (c.id !== req.customerId) return c;
-        const updated = { ...c, ownerId: req.toOwnerId, ownerName: req.toOwnerName };
-        if (supabaseConfig.enabled) upsertCustomerToCloud(updated);
-        return updated;
-      })
-    );
+    const existing = customersRef.current.find((c) => c.id === req.customerId);
+    if (existing) {
+      const updated = { ...existing, ownerId: req.toOwnerId, ownerName: req.toOwnerName };
+      setCustomers((prev) => prev.map((c) => (c.id === req.customerId ? updated : c)));
+      reportCustomerWrite(
+        upsertCustomerToCloud(updated),
+        `已批准并将「${req.customerName}」转移给 ${req.toOwnerName}`
+      );
+    } else {
+      showToast(`已批准转移申请，但未找到客户「${req.customerName}」`, 'warning');
+    }
     setTransferRequests((prev) =>
       prev.map((r) => (r.id === requestId ? { ...r, status: 'APPROVED' } : r))
     );
-    showToast(`已批准并将「${req.customerName}」转移给 ${req.toOwnerName}`);
   };
 
   const handleRejectTransfer = (requestId) => {
@@ -2320,46 +2584,21 @@ export function ForeignTradeCRM() {
     showToast('已驳回该归属转移申请');
   };
 
-  const handleImportRows = (rows) => {
+  const handleImportRows = async (rows) => {
     if (!Array.isArray(rows) || rows.length === 0) {
       showToast('表格中没有可导入的客户数据', 'warning');
       return;
     }
-    const allocatedSet = getAllAllocatedCodes(customers, usedCodesHistory);
-    const seqTracker = {};
-    (codeRules.countries || []).forEach((item) => {
-      seqTracker[item.id] = Math.max(1, Number(item.nextSeq) || 1);
-    });
-    const fallbackSeqByCode = {};
 
-    const newlyAllocatedCodes = [];
-    const imported = rows
-      .map((row, idx) => {
+    const candidates = rows
+      .map((row) => {
         const companyName = String(row['公司名称'] || row['客户公司名称'] || row.companyName || '').trim();
         const contactName = String(row['联系人'] || row['联系人姓名'] || row.contactName || '').trim();
         if (!companyName && !contactName) return null;
 
         const country = String(row['国家/地区'] || row['国家'] || row.country || '').trim();
         const existingCode = String(row['客户编号'] || row.customerCode || '').trim().toUpperCase();
-        let assignedCode = existingCode;
         const resolved = resolveCountryRule(country, codeRules);
-
-        if (!assignedCode || allocatedSet.has(assignedCode)) {
-          const startSeq = resolved.matchedRule
-            ? seqTracker[resolved.matchedRule.id] || resolved.nextSeq
-            : fallbackSeqByCode[resolved.code] || 1;
-          const alloc = findNextAvailableCode(resolved.code, startSeq, codeRules.digits, allocatedSet);
-          assignedCode = alloc.code;
-          if (resolved.matchedRule) {
-            seqTracker[resolved.matchedRule.id] = alloc.nextSeqAfterAllocation;
-          } else {
-            fallbackSeqByCode[resolved.code] = alloc.nextSeqAfterAllocation;
-          }
-        }
-
-        allocatedSet.add(assignedCode.toUpperCase());
-        newlyAllocatedCodes.push(assignedCode.toUpperCase());
-
         const rawScore = Number(row['客户评分'] || row.score || 60);
         const safeScore = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, rawScore)) : 60;
         const rawCreatedAt = String(row['建档日期'] || row['录入日期'] || row.createdAt || '').trim();
@@ -2368,8 +2607,8 @@ export function ForeignTradeCRM() {
           : getTodayStr();
 
         return {
-          id: `cust_imp_${Date.now()}_${idx}`,
-          customerCode: assignedCode,
+          id: newId('cust'),
+          customerCode: existingCode,
           companyName,
           contactName,
           jobTitle: String(row['职位'] || row['联系人职位'] || row.jobTitle || '').trim(),
@@ -2381,8 +2620,12 @@ export function ForeignTradeCRM() {
           source: SOURCES.includes(row['客户来源']) ? row['客户来源'] : SOURCES[0],
           stage: STAGES.some((s) => s.id === row['跟进阶段']) ? row['跟进阶段'] : STAGES[0].id,
           score: safeScore,
-          manualSuperTier: String(row['意向等级'] || row['客户等级'] || row.tier || '').trim().toUpperCase() === 'S+',
-          tier: String(row['意向等级'] || row['客户等级'] || row.tier || '').trim().toUpperCase() === 'S+' ? 'S+' : calculateTierFromScore(safeScore),
+          manualSuperTier:
+            String(row['意向等级'] || row['客户等级'] || row.tier || '').trim().toUpperCase() === 'S+',
+          tier:
+            String(row['意向等级'] || row['客户等级'] || row.tier || '').trim().toUpperCase() === 'S+'
+              ? 'S+'
+              : calculateTierFromScore(safeScore),
           scoringSelections: getDefaultSelectionsForDimensions(scoringDimensions),
           ownerId: currentProfile.id,
           ownerName: currentProfile.name,
@@ -2392,19 +2635,55 @@ export function ForeignTradeCRM() {
           notes: String(row['备注'] || row.notes || '').trim(),
           customValues: {},
           followups: [],
+          _resolvedRule: resolved,
         };
       })
       .filter(Boolean);
 
-    if (imported.length === 0) {
+    if (candidates.length === 0) {
       showToast('未识别到有效的客户公司名称或联系人', 'warning');
       return;
     }
 
-    setCustomers((prev) => [...imported, ...prev]);
-    if (supabaseConfig.enabled) {
-      upsertCustomersBatchToCloud(imported);
+    // Dedupe against existing customers (incl. recycle bin) and within the
+    // file before allocating codes, so repeats neither double the count nor
+    // burn customer codes.
+    const { accepted, duplicates } = dedupeImportedCustomers(candidates, customersRef.current);
+
+    const allocatedSet = getAllAllocatedCodes(customersRef.current, usedCodesHistory);
+    const seqTracker = {};
+    (codeRules.countries || []).forEach((item) => {
+      seqTracker[item.id] = Math.max(1, Number(item.nextSeq) || 1);
+    });
+    const fallbackSeqByCode = {};
+    const newlyAllocatedCodes = [];
+
+    const imported = accepted.map((candidate) => {
+      const { _resolvedRule: resolved, ...customer } = candidate;
+      let assignedCode = customer.customerCode;
+      if (!assignedCode || allocatedSet.has(assignedCode)) {
+        const startSeq = resolved.matchedRule
+          ? seqTracker[resolved.matchedRule.id] || resolved.nextSeq
+          : fallbackSeqByCode[resolved.code] || 1;
+        const alloc = findNextAvailableCode(resolved.code, startSeq, codeRules.digits, allocatedSet);
+        assignedCode = alloc.code;
+        if (resolved.matchedRule) {
+          seqTracker[resolved.matchedRule.id] = alloc.nextSeqAfterAllocation;
+        } else {
+          fallbackSeqByCode[resolved.code] = alloc.nextSeqAfterAllocation;
+        }
+      }
+      allocatedSet.add(assignedCode.toUpperCase());
+      newlyAllocatedCodes.push(assignedCode.toUpperCase());
+      return { ...customer, customerCode: assignedCode };
+    });
+
+    if (imported.length === 0) {
+      showToast(`导入完成：0 条新增，${duplicates.length} 条与已有客户重复已跳过`, 'warning');
+      return;
     }
+
+    setCustomers((prev) => [...imported, ...prev]);
     if (newlyAllocatedCodes.length > 0) {
       setUsedCodesHistory((prev) => Array.from(new Set([...prev, ...newlyAllocatedCodes])));
       setCodeRules((prev) => ({
@@ -2416,8 +2695,21 @@ export function ForeignTradeCRM() {
         ),
       }));
     }
-    showToast(`成功导入 ${imported.length} 条客户档案`);
     setActiveTab('customers');
+
+    // Batched upload via outbox (100/request): a failed batch stays queued
+    // locally for retry instead of the whole import vanishing on next sync.
+    const result = await upsertCustomersBatchToCloud(imported);
+    const duplicateNote =
+      duplicates.length > 0 ? `，${duplicates.length} 条重复已跳过` : '';
+    if (!supabaseConfig.enabled || result.ok) {
+      showToast(`成功导入 ${imported.length} 条客户档案${duplicateNote}`);
+    } else {
+      showToast(
+        `已导入 ${imported.length} 条到本机${duplicateNote}，其中 ${result.failed} 条未能同步到云端，将自动重试`,
+        'warning'
+      );
+    }
   };
 
   const requestSwitchAccount = (targetUserId) => {
@@ -2430,6 +2722,10 @@ export function ForeignTradeCRM() {
     if (target.password) {
       setPasswordPromptTarget(target);
       setPasswordInput('');
+      return;
+    }
+    if (!isAdmin) {
+      showToast('该账号未设密码，仅管理员可直接切换至该账号；请先为账号设置密码', 'warning');
       return;
     }
     setCurrentUserId(target.id);
@@ -2453,7 +2749,7 @@ export function ForeignTradeCRM() {
     } catch {
       // ignore
     }
-    setIsSessionVerified(true);
+    setIsSessionVerified(passwordPromptTarget.id);
     setCurrentUserId(passwordPromptTarget.id);
     setFilterOwner('ALL');
     setPasswordPromptTarget(null);
@@ -2490,7 +2786,7 @@ export function ForeignTradeCRM() {
     const cleanName = name.trim();
     if (!cleanName) return;
     const newMember = {
-      id: `u_sales_${Date.now()}`,
+      id: newId('u_sales'),
       name: cleanName,
       role: 'SALES',
       password: password || '',
@@ -2509,15 +2805,19 @@ export function ForeignTradeCRM() {
     const target = teamMembers.find((m) => m.id === memberId);
     if (!target || target.role === 'ADMIN') return;
     setTeamMembers((prev) => prev.filter((m) => m.id !== memberId));
-    setCustomers((prev) =>
-      prev.map((c) => {
-        if (c.ownerId !== memberId) return c;
-        const updated = { ...c, ownerId: currentProfile.id, ownerName: currentProfile.name };
-        if (supabaseConfig.enabled) upsertCustomerToCloud(updated);
-        return updated;
-      })
-    );
-    showToast(`已移除业务员 ${target.name}，名下客户已交接给 ${currentProfile.name}`);
+    const handedOver = customersRef.current
+      .filter((c) => c.ownerId === memberId)
+      .map((c) => ({ ...c, ownerId: currentProfile.id, ownerName: currentProfile.name }));
+    if (handedOver.length > 0) {
+      const handedOverById = new Map(handedOver.map((c) => [c.id, c]));
+      setCustomers((prev) => prev.map((c) => handedOverById.get(c.id) || c));
+      reportCustomerWrite(
+        upsertCustomersBatchToCloud(handedOver),
+        `已移除业务员 ${target.name}，名下 ${handedOver.length} 位客户已交接给 ${currentProfile.name}`
+      );
+    } else {
+      showToast(`已移除业务员 ${target.name}`);
+    }
   };
 
   if (loadingData) {
@@ -2552,13 +2852,15 @@ export function ForeignTradeCRM() {
       {storageWarning && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
           <span>{storageWarning}</span>
-          <button
-            type="button"
-            onClick={handleExportBackup}
-            className="px-2.5 py-1 rounded bg-amber-800 text-white font-semibold shrink-0"
-          >
-            立即导出备份
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="px-2.5 py-1 rounded bg-amber-800 text-white font-semibold shrink-0"
+            >
+              立即导出备份
+            </button>
+          )}
         </div>
       )}
 
@@ -2602,6 +2904,7 @@ export function ForeignTradeCRM() {
                 : cloudSyncStatus === 'ERROR'
                 ? '云端连接异常·本地缓存中'
                 : '本地存储模式'}
+              {pendingSyncCount > 0 ? ` · ${pendingSyncCount}条待同步` : ''}
             </button>
           </div>
 
@@ -2616,6 +2919,7 @@ export function ForeignTradeCRM() {
               <span className="truncate max-w-[100px] sm:max-w-none">{currentProfile?.name}</span>
             </button>
 
+            {isAdmin && (
             <button
               type="button"
               onClick={handleExportBackup}
@@ -2625,6 +2929,7 @@ export function ForeignTradeCRM() {
               <Download className="w-3.5 h-3.5" />
               <span>数据备份</span>
             </button>
+            )}
 
             <input
               ref={backupInputRef}
@@ -2633,6 +2938,7 @@ export function ForeignTradeCRM() {
               onChange={handleRestoreBackupFile}
               className="hidden"
             />
+            {isAdmin && (
             <button
               type="button"
               onClick={() => backupInputRef.current?.click()}
@@ -2642,7 +2948,9 @@ export function ForeignTradeCRM() {
               <Upload className="w-3.5 h-3.5" />
               <span>恢复备份</span>
             </button>
+            )}
 
+            {isAdmin && (
             <button
               type="button"
               onClick={() => setIsScoringConfigModalOpen(true)}
@@ -2652,7 +2960,9 @@ export function ForeignTradeCRM() {
               <Sliders className="w-3.5 h-3.5 text-stone-500" />
               <span>评分规则</span>
             </button>
+            )}
 
+            {isAdmin && (
             <button
               type="button"
               onClick={() => setIsCodeRulesModalOpen(true)}
@@ -2662,6 +2972,7 @@ export function ForeignTradeCRM() {
               <KeyRound className="w-3.5 h-3.5 text-stone-500" />
               <span>编号规则</span>
             </button>
+            )}
 
             <button
               type="button"
@@ -3039,14 +3350,16 @@ export function ForeignTradeCRM() {
               <div>
                 <h3 className="text-sm font-bold text-stone-900">GlobalTrade CRM 安全验证</h3>
                 <p className="text-[11px] text-stone-500">
-                  当前账号已设密码保护，请选择账号并验证密码后进入
+                  {currentProfile
+                    ? '当前账号已设密码保护，请选择账号并验证密码后进入'
+                    : '当前账号不存在或已被删除，请重新选择账号登录'}
                 </p>
               </div>
             </div>
             <div>
               <label className="block font-medium text-stone-700 mb-1">选择登录账号</label>
               <select
-                value={loginGateSelectedId || currentProfile?.id || ''}
+                value={loginGateSelectedId || currentProfile?.id || teamMembers[0]?.id || ''}
                 onChange={(e) => {
                   setLoginGateSelectedId(e.target.value);
                   setLoginGatePassword('');
@@ -3060,7 +3373,7 @@ export function ForeignTradeCRM() {
                 ))}
               </select>
             </div>
-            {(teamMembers.find((m) => m.id === (loginGateSelectedId || currentProfile?.id))?.password || '') !== '' && (
+            {(teamMembers.find((m) => m.id === (loginGateSelectedId || currentProfile?.id || teamMembers[0]?.id))?.password || '') !== '' && (
               <div>
                 <label className="block font-medium text-stone-700 mb-1">登录密码</label>
                 <input
@@ -3142,11 +3455,19 @@ export function ForeignTradeCRM() {
           dimensions={scoringDimensions}
           onClose={() => setIsScoringConfigModalOpen(false)}
           onSave={(nextDims) => {
+            if (!isAdmin) {
+              showToast('仅管理员可修改评分规则', 'warning');
+              return;
+            }
             setScoringDimensions(nextDims);
             setIsScoringConfigModalOpen(false);
             showToast('已保存评分规则（仅对后续新建或手动编辑的客户生效）');
           }}
           onReset={() => {
+            if (!isAdmin) {
+              showToast('仅管理员可修改评分规则', 'warning');
+              return;
+            }
             const resetDims = JSON.parse(JSON.stringify(DEFAULT_SCORING_DIMENSIONS));
             setScoringDimensions(resetDims);
             showToast('已恢复默认评分规则');
@@ -3880,7 +4201,7 @@ function ExcelCenterView({ customers = [], currentProfile, xlsxReady, onImportRo
     const csvContent =
       '\ufeff' +
       [headers, ...rows]
-        .map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+        .map((line) => line.map((cell) => escapeCsvCell(cell)).join(','))
         .join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
