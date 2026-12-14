@@ -1,0 +1,11 @@
+-- EMERGENCY ROLLBACK NOTES -- do not run blindly.
+-- Preferred rollback is frontend-only (Vercel revert); the new frontend also
+-- works against the migrated schema, so schema rollback is rarely needed.
+-- If locked out after 002, an admin with SQL Editor access (postgres role,
+-- bypasses RLS) can inspect/fix profiles directly, e.g.:
+--   update public.profiles set role='admin', is_active=true where email='...';
+-- Full data rollback: customers_backup_phase12 / crm_meta_backup_phase12 hold
+-- pre-migration copies. Restoring crm_meta team_members would re-introduce
+-- plaintext passwords -- only as a last resort, then rotate everything.
+-- Re-opening anon access (allow_all) defeats the security fix; do not do it
+-- except for minutes-long emergency recovery with the site URL kept private.

@@ -17,10 +17,16 @@ export class MetaSyncGuard {
   constructor() {
     this.snapshots = new Map(); // metaKey -> serialized last known cloud value
     this.dirtyKeys = new Set(); // metaKey with a local change not yet confirmed in cloud
+    this.versions = new Map(); // metaKey -> crm_meta.version (phase 1+2 optimistic lock)
   }
 
-  markCloud(key, value) {
+  markCloud(key, value, version) {
     this.snapshots.set(key, serializeMeta(value));
+    if (Number.isFinite(Number(version))) this.versions.set(key, Number(version));
+  }
+
+  versionOf(key) {
+    return this.versions.has(key) ? this.versions.get(key) : null;
   }
 
   hasSnapshot(key) {
@@ -31,8 +37,9 @@ export class MetaSyncGuard {
     return this.snapshots.get(key) !== serializeMeta(value);
   }
 
-  markUploaded(key, value) {
+  markUploaded(key, value, version) {
     this.snapshots.set(key, serializeMeta(value));
+    if (Number.isFinite(Number(version))) this.versions.set(key, Number(version));
     this.dirtyKeys.delete(key);
   }
 
@@ -64,8 +71,10 @@ function toTime(value) {
  * - Local-only records that are not dirty are dropped (cloud is truth for
  * records this browser has no pending write for).
  */
-export function mergeCustomers(localList, cloudRows, dirtyIds = new Set()) {
+export function mergeCustomers(localList, cloudRows, dirtyIds = new Set(), tombstoneIds = new Set()) {
   const dirty = dirtyIds instanceof Set ? dirtyIds : new Set(dirtyIds || []);
+  const tombstones =
+    tombstoneIds instanceof Set ? tombstoneIds : new Set(tombstoneIds || []);
   const localMap = new Map();
   (Array.isArray(localList) ? localList : []).forEach((c) => {
     if (c && c.id) localMap.set(c.id, c);
@@ -75,17 +84,24 @@ export function mergeCustomers(localList, cloudRows, dirtyIds = new Set()) {
   const seen = new Set();
   (Array.isArray(cloudRows) ? cloudRows : []).forEach((row) => {
     const item = row && row.payload ? row.payload : row;
-    if (!item || !item.id || seen.has(item.id)) return;
+    if (!item || !item.id || seen.has(item.id) || tombstones.has(item.id)) return;
     seen.add(item.id);
-    const cloudItem =
-      row && row.updated_at && toTime(row.updated_at) > toTime(item.updatedAt)
-        ? { ...item, updatedAt: row.updated_at }
-        : item;
+    let cloudItem = { ...item };
+    if (row && row.owner_id) cloudItem.ownerId = row.owner_id;
+    if (row && Number.isFinite(Number(row.version))) cloudItem.version = Number(row.version);
+    if (row && row.updated_at && toTime(row.updated_at) > toTime(cloudItem.updatedAt)) {
+      cloudItem.updatedAt = row.updated_at;
+    }
     const localItem = localMap.get(item.id);
+    const localVersion = Number(localItem?.version) || 0;
+    const cloudVersion = Number(cloudItem.version) || 0;
     if (
       localItem &&
+      !tombstones.has(item.id) &&
       (dirty.has(item.id) ||
-        toTime(localItem.updatedAt) > toTime(cloudItem.updatedAt))
+        localVersion > cloudVersion ||
+        (localVersion === cloudVersion &&
+          toTime(localItem.updatedAt) > toTime(cloudItem.updatedAt)))
     ) {
       result.push(localItem);
     } else {
@@ -94,7 +110,7 @@ export function mergeCustomers(localList, cloudRows, dirtyIds = new Set()) {
   });
 
   localMap.forEach((localItem, id) => {
-    if (!seen.has(id) && dirty.has(id)) {
+    if (!seen.has(id) && dirty.has(id) && !tombstones.has(id)) {
       result.unshift(localItem);
     }
   });
@@ -243,4 +259,56 @@ export function newId(prefix) {
       ? crypto.randomUUID()
       : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   return `${prefix}_${uuid}`;
+}
+
+
+/** Map a profiles row (phase 1+2) to the member shape the UI already uses. */
+export function profileToMember(profile) {
+  if (!profile || !profile.id) return null;
+  return {
+    id: profile.id,
+    name: profile.name || profile.email || '未命名成员',
+    email: profile.email || '',
+    role: profile.role === 'admin' ? 'ADMIN' : 'SALES',
+    region: profile.region || '',
+    isActive: profile.is_active !== false,
+  };
+}
+
+/** Hard delete (彻底删除) is admin-only; RLS enforces the same rule server-side. */
+export function canHardDelete(member) {
+  return Boolean(member && member.role === 'ADMIN' && member.isActive !== false);
+}
+
+/**
+ * Decide what an optimistic-lock write result means.
+ * rows = representation returned by PostgREST; empty means the version
+ * predicate matched nothing (someone else wrote first, or row is gone).
+ */
+export function classifyVersionedWrite(rows) {
+  return Array.isArray(rows) && rows.length > 0 ? 'ok' : 'conflict';
+}
+
+/**
+ * Phone + password login (user-confirmed, free): the mobile number is
+ * normalized and mapped to an internal synthetic email for Supabase Auth
+ * password login (86<number>@phone.gangchuang-crm.local). No SMS provider,
+ * no real email is ever sent; users only see phone + password.
+ */
+export function normalizeLoginIdentifier(input) {
+  const raw = String(input || '').trim();
+  if (raw.includes('@')) {
+    return { type: 'email', authEmail: raw.toLowerCase(), display: raw.toLowerCase() };
+  }
+  const digits = raw.replace(/\D/g, '').replace(/^00/, '');
+  const national = digits.startsWith('86') && digits.length === 13 ? digits.slice(2) : digits;
+  if (/^1[3-9]\d{9}$/.test(national)) {
+    return {
+      type: 'phone',
+      authEmail: `86${national}@phone.gangchuang-crm.local`,
+      display: `+86 ${national}`,
+      phone: `+86${national}`,
+    };
+  }
+  return { type: 'invalid', authEmail: '', display: raw };
 }
