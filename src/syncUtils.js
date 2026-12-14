@@ -312,3 +312,63 @@ export function normalizeLoginIdentifier(input) {
   }
   return { type: 'invalid', authEmail: '', display: raw };
 }
+
+/**
+ * Decode a CSV file buffer to text. SheetJS XLSX.read(type:'array') guesses
+ * a legacy Western codepage for CSV bytes without a BOM, which mojibakes
+ * Chinese headers (公司名称 -> garbage) so header matching fails. Decode
+ * ourselves instead: UTF-8 (BOM or not) first, GBK fallback for CSVs saved
+ * by Chinese Windows Excel, UTF-16 when its BOM is present.
+ */
+export function decodeCsvBuffer(buffer) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(bytes);
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(bytes);
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('gbk').decode(bytes);
+  }
+}
+
+/**
+ * Parse CSV text into row objects keyed by the header row. Handles quoted
+ * fields (embedded commas, quotes and newlines), CRLF and a leading BOM.
+ */
+export function parseCsvText(text) {
+  const src = String(text || '').replace(/^\ufeff/, '');
+  const records = [];
+  let record = [];
+  let field = '';
+  let inQuotes = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += ch;
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      record.push(field); field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      record.push(field); field = '';
+      records.push(record); record = [];
+    } else field += ch;
+  }
+  if (field !== '' || record.length > 0) { record.push(field); records.push(record); }
+  const rows = records.filter((r) => r.some((c) => String(c).trim() !== ''));
+  if (rows.length < 2) return [];
+  const headers = rows[0].map((h) => String(h).trim());
+  return rows.slice(1).map((cols) => {
+    const obj = {};
+    headers.forEach((h, idx) => { obj[h] = (cols[idx] ?? '').trim(); });
+    return obj;
+  });
+}

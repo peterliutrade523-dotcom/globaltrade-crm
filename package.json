@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node --test tests/syncUtils.test.mjs tests/phase12.test.mjs"
+    "test": "node --test tests/syncUtils.test.mjs tests/phase12.test.mjs tests/csvImport.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

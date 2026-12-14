@@ -36,6 +36,8 @@ import {
   classifyVersionedWrite,
   normalizeLoginIdentifier,
   newId,
+  decodeCsvBuffer,
+  parseCsvText,
 } from './syncUtils.js';
 
 // ============================================================================
@@ -4200,52 +4202,24 @@ function ExcelCenterView({ customers = [], currentProfile, xlsxReady, onImportRo
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      if (xlsxReady && window.XLSX) {
+      const isCsv = /\.csv$/i.test(file.name) || file.type === 'text/csv';
+      if (isCsv) {
+        // Decode CSV ourselves: SheetJS guesses a Western codepage for
+        // BOM-less CSV bytes and mojibakes Chinese headers.
+        const rows = parseCsvText(decodeCsvBuffer(await file.arrayBuffer()));
+        if (rows.length === 0) {
+          showToast('表格内容为空或缺少数据行', 'warning');
+          return;
+        }
+        onImportRows(rows);
+      } else if (xlsxReady && window.XLSX) {
         const buffer = await file.arrayBuffer();
         const wb = window.XLSX.read(buffer, { type: 'array' });
         const firstSheet = wb.Sheets[wb.SheetNames[0]];
         const jsonRows = window.XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
         onImportRows(jsonRows);
       } else {
-        const text = await file.text();
-        const lines = text.split(/\r?\n/).filter((l) => l.trim());
-        if (lines.length < 2) {
-          showToast('表格内容为空或缺少数据行', 'warning');
-          return;
-        }
-        const splitCsvLine = (line) => {
-          const result = [];
-          let current = '';
-          let inQuotes = false;
-          for (let i = 0; i < line.length; i++) {
-            const ch = line[i];
-            if (ch === '"') {
-              if (inQuotes && line[i + 1] === '"') {
-                current += '"';
-                i++;
-              } else {
-                inQuotes = !inQuotes;
-              }
-            } else if (ch === ',' && !inQuotes) {
-              result.push(current.trim());
-              current = '';
-            } else {
-              current += ch;
-            }
-          }
-          result.push(current.trim());
-          return result;
-        };
-        const headers = splitCsvLine(lines[0]);
-        const parsedRows = lines.slice(1).map((line) => {
-          const cols = splitCsvLine(line);
-          const obj = {};
-          headers.forEach((h, idx) => {
-            obj[h] = cols[idx] ?? '';
-          });
-          return obj;
-        });
-        onImportRows(parsedRows);
+        showToast('Excel 解析组件尚未加载完成，请稍后重试', 'warning');
       }
     } catch (err) {
       console.error('导入表格失败：', err);
