@@ -633,7 +633,7 @@ function getTierBadgeStyle(tier) {
     case 'S+':
       return 'bg-gradient-to-r from-amber-500 to-rose-600 text-white border-rose-600 shadow-sm';
     case 'S':
-      return 'bg-stone-800 text-stone-50 border-stone-800';
+      return 'bg-[#146b7d] text-stone-50 border-stone-800';
     case 'A':
       return 'bg-emerald-50 text-emerald-800 border-emerald-200';
     case 'B':
@@ -3031,7 +3031,7 @@ export function ForeignTradeCRM() {
 
   if (authLoading) {
     return (
-      <div className="min-h-dvh bg-[#f6f5f2] flex items-center justify-center text-stone-600 text-sm">
+      <div className="min-h-dvh bg-[#eef3f7] flex items-center justify-center text-stone-600 text-sm">
         正在验证登录状态...
       </div>
     );
@@ -3039,13 +3039,13 @@ export function ForeignTradeCRM() {
 
   if (!authSession) {
     return (
-      <div className="min-h-dvh bg-[#f6f5f2] flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#eef3f7] flex items-center justify-center p-4">
         {toast && (
-          <div className="fixed bottom-5 right-5 z-[60] px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold text-white bg-stone-800">{toast.message}</div>
+          <div className="fixed bottom-5 right-5 z-[60] px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold text-white bg-[#146b7d]">{toast.message}</div>
         )}
         <form onSubmit={handleLoginSubmit} className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-sm p-6 space-y-4 text-xs">
           <div className="flex items-center gap-2.5 border-b border-stone-100 pb-3">
-            <div className="w-9 h-9 rounded-xl bg-stone-900 text-white flex items-center justify-center"><Lock className="w-4 h-4" /></div>
+            <div className="w-9 h-9 rounded-xl bg-[#0f4c5c] text-white flex items-center justify-center"><Lock className="w-4 h-4" /></div>
             <div>
               <h3 className="text-sm font-bold text-stone-900">GlobalTrade CRM 登录</h3>
               <p className="text-[11px] text-stone-500">使用手机号和密码登录</p>
@@ -3068,7 +3068,7 @@ export function ForeignTradeCRM() {
           </div>
           {loginError && <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800">{loginError}</div>}
           <button type="submit" disabled={loginBusy || !supabaseConfig.enabled}
-            className="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white font-semibold disabled:opacity-50">
+            className="w-full py-2.5 rounded-xl bg-[#146b7d] hover:bg-[#0f4c5c] text-white font-semibold disabled:opacity-50">
             {loginBusy ? '登录中...' : '登录'}
           </button>
           <p className="text-[11px] text-stone-400">未登录无法查看任何客户数据。账号由管理员在 Supabase 后台创建，不开放公开注册。</p>
@@ -3079,7 +3079,7 @@ export function ForeignTradeCRM() {
 
   if (loadingData) {
     return (
-      <div className="min-h-dvh bg-[#f6f5f2] flex items-center justify-center text-stone-600 text-sm">
+      <div className="min-h-dvh bg-[#eef3f7] flex items-center justify-center text-stone-600 text-sm">
         正在加载本地客户档案与工作台...
       </div>
     );
@@ -3089,7 +3089,7 @@ export function ForeignTradeCRM() {
 
   return (
     <div
-      className="min-h-dvh bg-[#f6f5f2] text-stone-800 flex flex-col overflow-x-clip touch-pan-y"
+      className="min-h-dvh bg-[#eef3f7] text-stone-800 flex flex-col overflow-x-clip touch-pan-y"
       style={{ WebkitOverflowScrolling: 'touch' }}
     >
       {toast && (
@@ -3099,7 +3099,7 @@ export function ForeignTradeCRM() {
               ? 'bg-rose-700'
               : toast.type === 'warning'
               ? 'bg-amber-700'
-              : 'bg-stone-800'
+              : 'bg-[#146b7d]'
           }`}
         >
           {toast.message}
@@ -3124,7 +3124,7 @@ export function ForeignTradeCRM() {
       <header className="bg-white/95 backdrop-blur border-b border-stone-200/90 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-14 sm:h-16 py-2 sm:py-0 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-stone-800 text-stone-50 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#146b7d] text-stone-50 flex items-center justify-center shrink-0">
               <Globe className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="truncate">
@@ -3247,7 +3247,7 @@ export function ForeignTradeCRM() {
                 setEditingCustomer(null);
                 setIsCustomerModalOpen(true);
               }}
-              className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-semibold bg-stone-800 hover:bg-stone-900 text-white shadow-sm flex items-center gap-1 transition-colors cursor-pointer"
+              className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-semibold bg-[#146b7d] hover:bg-[#0f4c5c] text-white shadow-sm flex items-center gap-1 transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>录入新客户</span>
@@ -3266,7 +3266,7 @@ export function ForeignTradeCRM() {
             onClick={() => setActiveTab('dashboard')}
             className={`shrink-0 whitespace-nowrap md:w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
               activeTab === 'dashboard'
-                ? 'bg-stone-800 text-white'
+                ? 'bg-[#146b7d] text-white'
                 : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
             }`}
           >
@@ -3279,7 +3279,7 @@ export function ForeignTradeCRM() {
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                   activeTab === 'dashboard'
                     ? 'bg-white text-stone-900'
-                    : 'bg-stone-800 text-white'
+                    : 'bg-[#146b7d] text-white'
                 }`}
               >
                 {dashboardStats.today + dashboardStats.overdue}
@@ -3292,7 +3292,7 @@ export function ForeignTradeCRM() {
             onClick={() => setActiveTab('customers')}
             className={`shrink-0 whitespace-nowrap md:w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
               activeTab === 'customers'
-                ? 'bg-stone-800 text-white'
+                ? 'bg-[#146b7d] text-white'
                 : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
             }`}
           >
@@ -3314,7 +3314,7 @@ export function ForeignTradeCRM() {
             onClick={() => setActiveTab('excel')}
             className={`shrink-0 whitespace-nowrap md:w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
               activeTab === 'excel'
-                ? 'bg-stone-800 text-white'
+                ? 'bg-[#146b7d] text-white'
                 : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
             }`}
           >
@@ -3329,7 +3329,7 @@ export function ForeignTradeCRM() {
             onClick={() => setActiveTab('permissions')}
             className={`shrink-0 whitespace-nowrap md:w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
               activeTab === 'permissions'
-                ? 'bg-stone-800 text-white'
+                ? 'bg-[#146b7d] text-white'
                 : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
             }`}
           >
@@ -3349,7 +3349,7 @@ export function ForeignTradeCRM() {
             onClick={() => setActiveTab('recycle')}
             className={`shrink-0 whitespace-nowrap md:w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 ${
               activeTab === 'recycle'
-                ? 'bg-stone-800 text-white'
+                ? 'bg-[#146b7d] text-white'
                 : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
             }`}
           >
@@ -3525,7 +3525,7 @@ export function ForeignTradeCRM() {
       </div>
 
       {confirmDialog && (
-        <div className="fixed inset-0 z-[70] bg-stone-900/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[70] bg-[#0f4c5c]/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-md p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-stone-900">{confirmDialog.title}</h3>
@@ -3549,7 +3549,7 @@ export function ForeignTradeCRM() {
               <button
                 type="button"
                 onClick={confirmDialog.onConfirm}
-                className="px-3.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white font-semibold"
+                className="px-3.5 py-1.5 rounded-xl bg-[#146b7d] hover:bg-[#0f4c5c] text-white font-semibold"
               >
                 {confirmDialog.confirmText || '确认'}
               </button>
@@ -3959,7 +3959,7 @@ function DashboardView({
                 </div>
                 <div className="mt-1.5 h-1.5 w-full bg-stone-200/80 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-stone-800 rounded-full"
+                    className="h-full bg-[#146b7d] rounded-full"
                     style={{
                       width: `${Math.max(15, Math.round((item.count / growthStats.maxDailyCount) * 100))}%`,
                     }}
@@ -4056,7 +4056,7 @@ function DashboardView({
                       <button
                         type="button"
                         onClick={() => onOpenCustomer(c)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-stone-800 text-white hover:bg-stone-900"
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#146b7d] text-white hover:bg-[#0f4c5c]"
                       >
                         跟进
                       </button>
@@ -4224,7 +4224,7 @@ function CustomersView({
             <button
               type="button"
               onClick={() => setFilterCreatedDate('')}
-              className="px-2.5 py-1.5 rounded-xl border border-stone-300 bg-stone-800 text-white font-medium flex items-center gap-1"
+              className="px-2.5 py-1.5 rounded-xl border border-stone-300 bg-[#146b7d] text-white font-medium flex items-center gap-1"
             >
               <span>建档：{filterCreatedDate}</span>
               <X className="w-3 h-3" />
@@ -4270,7 +4270,7 @@ function CustomersView({
                       <button
                         type="button"
                         onClick={() => onOpenDrawer(c)}
-                        className="font-semibold text-stone-900 hover:underline text-left block truncate"
+                        className="font-semibold text-stone-900 hover:underline text-left block truncate max-w-full"
                       >
                         {c.companyName || c.contactName || '未命名客户'}
                       </button>
@@ -4320,7 +4320,7 @@ function CustomersView({
                         <button
                           type="button"
                           onClick={() => onOpenDrawer(c)}
-                          className="px-2 py-1 rounded-lg bg-stone-800 text-white hover:bg-stone-900 font-medium"
+                          className="px-2 py-1 rounded-lg bg-[#146b7d] text-white hover:bg-[#0f4c5c] font-medium"
                         >
                           跟进
                         </button>
@@ -4490,7 +4490,7 @@ function ExcelCenterView({ customers = [], currentProfile, xlsxReady, onImportRo
         <button
           type="button"
           onClick={handleExport}
-          className="px-4 py-2 rounded-xl text-xs font-semibold bg-stone-800 hover:bg-stone-900 text-white cursor-pointer"
+          className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#146b7d] hover:bg-[#0f4c5c] text-white cursor-pointer"
         >
           导出当前客户表格
         </button>
@@ -4540,7 +4540,7 @@ function PermissionsCenterView({
         <button
           type="button"
           onClick={onOpenRegister}
-          className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-800 hover:bg-stone-900 text-white"
+          className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#146b7d] hover:bg-[#0f4c5c] text-white"
         >
           成员与模板管理
         </button>
@@ -4598,7 +4598,7 @@ function PermissionsCenterView({
                       <button
                         type="button"
                         onClick={() => onApprove(req.id)}
-                        className="px-3 py-1 rounded-lg bg-stone-800 text-white font-semibold hover:bg-stone-900"
+                        className="px-3 py-1 rounded-lg bg-[#146b7d] text-white font-semibold hover:bg-[#0f4c5c]"
                       >
                         批准
                       </button>
@@ -5021,7 +5021,7 @@ function CustomerFormModal({
 
   return (
     <div
-      className={`fixed inset-0 ${zIndexClass} bg-stone-900/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto`}
+      className={`fixed inset-0 ${zIndexClass} bg-[#0f4c5c]/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto`}
     >
       <div
         className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain my-auto"
@@ -5131,7 +5131,7 @@ function CustomerFormModal({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-900 text-white font-semibold"
+              className="px-4 py-2 rounded-xl bg-[#146b7d] hover:bg-[#0f4c5c] text-white font-semibold"
             >
               {isEditing ? '保存修改' : '保存客户档案'}
             </button>
@@ -5221,7 +5221,7 @@ function CustomerDetailDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-900/40 flex justify-end">
+    <div className="fixed inset-0 z-50 bg-[#0f4c5c]/40 flex justify-end">
       <div className="bg-white w-full max-w-xl h-dvh sm:h-full shadow-2xl border-l border-stone-200 flex flex-col overflow-hidden">
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-stone-100 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
@@ -5375,7 +5375,7 @@ function CustomerDetailDrawer({
                           setIsAddingMethod(false);
                         }
                       }}
-                      className="px-2.5 h-9 rounded-lg bg-stone-800 text-white font-semibold"
+                      className="px-2.5 h-9 rounded-lg bg-[#146b7d] text-white font-semibold"
                     >
                       确定
                     </button>
@@ -5436,7 +5436,7 @@ function CustomerDetailDrawer({
             <div className="flex justify-end">
               <button
                 type="submit"
-                className="px-4 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white font-semibold"
+                className="px-4 py-1.5 rounded-xl bg-[#146b7d] hover:bg-[#0f4c5c] text-white font-semibold"
               >
                 保存跟进记录
               </button>
@@ -5549,7 +5549,7 @@ function CustomerDetailDrawer({
                           onUpdateFollowup?.(customer.id, item.id, editFollowupDraft);
                           setEditingFollowupId(null);
                         }}
-                        className="px-3 py-1 rounded-lg bg-stone-800 hover:bg-stone-900 text-white font-semibold text-xs"
+                        className="px-3 py-1 rounded-lg bg-[#146b7d] hover:bg-[#0f4c5c] text-white font-semibold text-xs"
                       >
                         保存修改
                       </button>
@@ -5650,7 +5650,7 @@ function MergeCustomerModal({ source, candidates = [], onClose, onMerge }) {
   const sourceLabel = `${source.companyName || source.contactName || '未命名客户'}（${source.customerCode || '无编号'}）`;
 
   return (
-    <div className="fixed inset-0 z-[65] bg-stone-900/50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[65] bg-[#0f4c5c]/50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-md p-5 space-y-4 text-xs">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-stone-900">合并重复客户</h3>
@@ -5702,7 +5702,7 @@ function MergeCustomerModal({ source, candidates = [], onClose, onMerge }) {
             type="button"
             disabled={!target}
             onClick={() => target && onMerge(target)}
-            className="px-3.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white font-semibold disabled:opacity-40"
+            className="px-3.5 py-1.5 rounded-xl bg-[#146b7d] hover:bg-[#0f4c5c] text-white font-semibold disabled:opacity-40"
           >
             下一步确认合并
           </button>
@@ -5724,7 +5724,7 @@ function TransferCustomerModal({ customer, teamMembers, isAdmin, onClose, onSubm
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-stone-900/50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[60] bg-[#0f4c5c]/50 flex items-center justify-center p-4">
       <form
         onSubmit={handleSubmit}
         className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-md p-5 space-y-4 text-xs"
@@ -5781,7 +5781,7 @@ function TransferCustomerModal({ customer, teamMembers, isAdmin, onClose, onSubm
           </button>
           <button
             type="submit"
-            className="px-4 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white font-semibold"
+            className="px-4 py-1.5 rounded-xl bg-[#146b7d] hover:bg-[#0f4c5c] text-white font-semibold"
           >
             {isAdmin ? '确认调整' : '提交审批申请'}
           </button>
@@ -5838,7 +5838,7 @@ function AccountSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-[#0f4c5c]/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div
         className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain my-auto p-4 sm:p-6 space-y-5 text-xs"
         style={{ WebkitOverflowScrolling: 'touch' }}
@@ -5872,7 +5872,7 @@ function AccountSettingsModal({
               placeholder="新密码（至少 8 位）"
               className="flex-1 px-3 py-2 border border-stone-200 rounded-xl bg-white"
             />
-            <button type="submit" className="px-4 py-2 rounded-xl bg-stone-800 text-white font-semibold hover:bg-stone-900">
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#146b7d] text-white font-semibold hover:bg-[#0f4c5c]">
               修改我的密码
             </button>
             <button type="button" onClick={onLogout} className="px-4 py-2 rounded-xl border border-rose-200 text-rose-700 font-semibold hover:bg-rose-50">
@@ -5971,7 +5971,7 @@ function AccountSettingsModal({
                 />
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-stone-800 text-white font-semibold hover:bg-stone-900"
+                  className="px-4 py-2 rounded-xl bg-[#146b7d] text-white font-semibold hover:bg-[#0f4c5c]"
                 >
                   + 添加字段
                 </button>
@@ -6014,7 +6014,7 @@ function AccountSettingsModal({
                               });
                               setEditingCustomFieldId(null);
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-stone-800 text-white font-semibold"
+                            className="px-2.5 py-1 rounded-lg bg-[#146b7d] text-white font-semibold"
                           >
                             保存
                           </button>
@@ -6152,7 +6152,7 @@ function ScoringConfigModal({ dimensions, onClose, onSave, onReset }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-[#0f4c5c]/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div
         className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain my-auto p-4 sm:p-6 space-y-4 text-xs"
         style={{ WebkitOverflowScrolling: 'touch' }}
@@ -6211,7 +6211,7 @@ function ScoringConfigModal({ dimensions, onClose, onSave, onReset }) {
             <button
               type="button"
               onClick={() => onSave(draft)}
-              className="px-4 py-1.5 rounded-xl bg-stone-800 text-white font-semibold hover:bg-stone-900"
+              className="px-4 py-1.5 rounded-xl bg-[#146b7d] text-white font-semibold hover:bg-[#0f4c5c]"
             >
               保存评分规则
             </button>
@@ -6306,7 +6306,7 @@ function CodeRulesModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-[#0f4c5c]/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div
         className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain my-auto p-4 sm:p-6 space-y-4 text-xs"
         style={{ WebkitOverflowScrolling: 'touch' }}
@@ -6451,7 +6451,7 @@ function CodeRulesModal({
             <button
               type="button"
               onClick={handleSaveRules}
-              className="px-4 py-1.5 rounded-xl bg-stone-800 text-white font-semibold hover:bg-stone-900"
+              className="px-4 py-1.5 rounded-xl bg-[#146b7d] text-white font-semibold hover:bg-[#0f4c5c]"
             >
               保存规则
             </button>
