@@ -4244,8 +4244,8 @@ function CustomersView({
         >
           <table className="w-full text-left border-collapse text-xs table-fixed">
             <colgroup>
-              <col className="w-[9%]" /><col className="w-[26%]" /><col className="w-[17%]" />
-              <col className="w-[15%]" /><col className="w-[13%]" /><col className="w-[7%]" /><col className="w-[13%]" />
+              <col className="w-[8%]" /><col className="w-[23%]" /><col className="w-[15%]" />
+              <col className="w-[14%]" /><col className="w-[11%]" /><col className="w-[6%]" /><col className="w-[23%]" />
             </colgroup>
             <thead>
               <tr className="border-b border-stone-100 bg-stone-50/80 text-stone-500">
