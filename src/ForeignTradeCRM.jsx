@@ -2365,7 +2365,7 @@ export function ForeignTradeCRM() {
       }
 
       return true;
-    }).sort((a, b) => String(a.customerCode || 'ZZZZ').localeCompare(String(b.customerCode || 'ZZZZ'), undefined, { numeric: true }));
+    }).sort((a, b) => String(b.customerCode || '').localeCompare(String(a.customerCode || ''), undefined, { numeric: true }));
   }, [
     visibleCustomers,
     filterTier,
