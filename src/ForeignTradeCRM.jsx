@@ -333,12 +333,17 @@ function mergeWorldCountriesIntoRules(baseRules) {
   const safeDefaultCode = sanitizeCountryCode(baseRules?.defaultCode || 'GL', 'GL');
   const existingList = Array.isArray(baseRules?.countries) ? baseRules.countries : [];
 
-  const merged = existingList.map((item, idx) => ({
-    id: item.id || `c_${idx}_${sanitizeCountryCode(item.code, 'GL').toLowerCase()}`,
-    country: String(item.country || '').trim(),
-    code: sanitizeCountryCode(item.code, safeDefaultCode),
-    nextSeq: Math.max(1, Number(item.nextSeq) || 1),
-  }));
+  const merged = existingList.map((item, idx) => {
+    const country = String(item.country || '').trim();
+    // 防呆：国家能匹配 ISO 简写时强制用正确简写，纠正历史错前缀（如 GC）。
+    const isoEntry = WORLD_COUNTRY_LOOKUP.get(normalizeCountryKey(country));
+    return {
+      id: item.id || `c_${idx}_${sanitizeCountryCode(item.code, 'GL').toLowerCase()}`,
+      country,
+      code: isoEntry ? isoEntry.code : sanitizeCountryCode(item.code, safeDefaultCode),
+      nextSeq: Math.max(1, Number(item.nextSeq) || 1),
+    };
+  });
 
   const existingKeys = new Set();
   merged.forEach((item) => {
@@ -382,10 +387,14 @@ function resolveCountryRule(countryName, codeRulesConfig = DEFAULT_CODE_RULES_CO
 
   const directMatched = list.find((item) => normalizeCountryKey(item.country) === key);
   if (directMatched) {
+    // 防呆：ISO 简写优先于规则表里可能写错的前缀。
+    const isoEntry = WORLD_COUNTRY_LOOKUP.get(key);
     return {
       matchedRule: directMatched,
       country: directMatched.country,
-      code: sanitizeCountryCode(directMatched.code, codeRulesConfig?.defaultCode || 'GL'),
+      code: isoEntry
+        ? isoEntry.code
+        : sanitizeCountryCode(directMatched.code, codeRulesConfig?.defaultCode || 'GL'),
       nextSeq: Math.max(1, Number(directMatched.nextSeq) || 1),
     };
   }
