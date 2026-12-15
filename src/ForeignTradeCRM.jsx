@@ -466,6 +466,7 @@ const STAGES = [
 
 const SOURCES = [
   '谷歌搜索',
+  'WhatsApp',
   'LinkedIn',
   'Facebook',
   '海关数据',
