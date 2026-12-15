@@ -9,6 +9,9 @@ import {
   escapeCsvCell,
   stripMemberPasswords,
   mergeRestoredMembers,
+  mergeCustomerRecords,
+  buildAutoBackupSnapshot,
+  shouldWriteAutoBackup,
 } from "../src/syncUtils.js";
 
 test("sync echo: three polling clients never overwrite a teammate member change", () => {
@@ -175,6 +178,7 @@ test("import dedupe: code/email/company+phone/company+contact and in-file dupes"
       contactName: "Ali",
       email: "ali@acme.com",
       phone: "+966 50 123 4567",
+      country: "沙特阿拉伯",
     },
     {
       id: "e2",
@@ -201,7 +205,8 @@ test("import dedupe: code/email/company+phone/company+contact and in-file dupes"
       companyName: "Acme Steel",
       contactName: "Different Person",
       email: "other@acme.com",
-      phone: "+966599998888",
+      phone: "+971599998888",
+      country: "阿联酋",
     },
   ];
   const { accepted, duplicates } = dedupeImportedCustomers(
@@ -212,8 +217,42 @@ test("import dedupe: code/email/company+phone/company+contact and in-file dupes"
   assert.equal(
     accepted.length,
     2,
-    "new company and same-company-different-contact branch pass",
+    "new company and same-name-different-country pass",
   );
+});
+
+test("import dedupe: Bahra case - same company+country, complementary contact info", () => {
+  // Existing record: contact person, no email/phone. Import: email/phone,
+  // no contact person. Company+phone and company+contact matching both
+  // missed this before; company+country must catch it.
+  const existing = [
+    {
+      id: "bahra-old",
+      customerCode: "SA-0003",
+      companyName: "Bahra Electric",
+      contactName: "Mahmoud Marouf",
+      email: "",
+      phone: "",
+      country: "沙特阿拉伯",
+    },
+  ];
+  const candidates = [
+    {
+      companyName: "Bahra Electric",
+      contactName: "",
+      email: "info@bahra-electric.com",
+      phone: "+966 12 591 1115",
+      country: "沙特阿拉伯",
+    },
+    // Same name, country blank on the import side: still a duplicate.
+    { companyName: "bahra-electric", email: "sales@bahra.example", country: "" },
+    // Same name in a different country: not a duplicate.
+    { companyName: "Bahra Electric", email: "info@bahra.example", country: "阿联酋" },
+  ];
+  const { accepted, duplicates } = dedupeImportedCustomers(candidates, existing);
+  assert.equal(duplicates.length, 2);
+  assert.equal(accepted.length, 1);
+  assert.equal(accepted[0].country, "阿联酋");
 });
 
 test("csv escape neutralizes formula injection", () => {
@@ -238,4 +277,101 @@ test("backup strips passwords; restore keeps current passwords", () => {
     members,
   );
   assert.equal(restoredNew[0].password, "");
+});
+
+test("mergeCustomerRecords: target wins, source fills gaps, notes/followups union", () => {
+  const target = {
+    id: "t1",
+    customerCode: "SA-0003",
+    companyName: "Bahra Electric",
+    contactName: "Mahmoud Marouf",
+    email: "",
+    phone: "",
+    country: "沙特阿拉伯",
+    stage: "新线索",
+    score: 25,
+    tier: "C",
+    notes: "领英开发",
+    createdAt: "2026-11-11",
+    lastContact: "2026-11-11",
+    customValues: { a: "keep" },
+    followups: [{ id: "f1", date: "2026-11-12 09:00", summary: "old" }],
+  };
+  const source = {
+    id: "s1",
+    customerCode: "SA-0021",
+    companyName: "Bahra Electric",
+    contactName: "",
+    email: "info@bahra-electric.com",
+    phone: "+966 12 591 1115",
+    country: "沙特阿拉伯",
+    stage: "有效回复",
+    nextFollowup: "2026-12-20",
+    score: 70,
+    tier: "B",
+    notes: "[B级] 详细备注",
+    createdAt: "2026-12-14",
+    lastContact: "2026-12-14",
+    customValues: { a: "overwrite?", b: "fill" },
+    followups: [
+      { id: "f1", date: "2026-11-12 09:00", summary: "old" },
+      { id: "f2", date: "2026-12-14 10:00", summary: "new" },
+    ],
+  };
+  const merged = mergeCustomerRecords(target, source);
+  assert.equal(merged.id, "t1");
+  assert.equal(merged.customerCode, "SA-0003");
+  assert.equal(merged.contactName, "Mahmoud Marouf", "target value wins");
+  assert.equal(merged.email, "info@bahra-electric.com", "source fills gap");
+  assert.equal(merged.phone, "+966 12 591 1115");
+  assert.equal(merged.stage, "新线索", "non-empty target stage wins");
+  assert.equal(merged.nextFollowup, "2026-12-20");
+  assert.equal(merged.score, 25, "target score kept when present");
+  assert.ok(merged.notes.includes("领英开发"));
+  assert.ok(merged.notes.includes("【合并自 SA-0021】"));
+  assert.ok(merged.notes.includes("[B级] 详细备注"));
+  assert.equal(merged.followups.length, 2, "followups unioned by id");
+  assert.equal(merged.followups[0].id, "f2", "newest followup first");
+  assert.deepEqual(merged.customValues, { a: "keep", b: "fill" });
+  assert.equal(merged.createdAt, "2026-11-11", "earliest createdAt");
+  assert.equal(merged.lastContact, "2026-12-14", "latest lastContact");
+
+  // Retrying the same merge must not duplicate the source notes.
+  const retried = mergeCustomerRecords(merged, source);
+  assert.equal(retried.notes, merged.notes);
+});
+
+test("auto backup snapshot strips passwords and daily gate works", () => {
+  const snapshot = buildAutoBackupSnapshot(
+    {
+      customers: [{ id: "c1", companyName: "Acme" }],
+      teamMembers: [{ id: "u1", name: "Peter", password: "secret" }],
+      currentUserId: "u1",
+      transferRequests: [],
+      scoringDimensions: [{ id: "d1" }],
+      codeRules: { digits: 4 },
+      usedCodesHistory: ["SA-0001"],
+      customFieldsConfig: { fieldOrder: [] },
+      followupMethods: ["邮件"],
+    },
+    "2026-12-15T02:00:00.000Z",
+  );
+  assert.equal(snapshot.exportedAt, "2026-12-15T02:00:00.000Z");
+  assert.equal(snapshot.passwordsStripped, true);
+  assert.equal(snapshot.data.customers.length, 1);
+  assert.ok(!("password" in snapshot.data.teamMembers[0]));
+  assert.ok(!JSON.stringify(snapshot).includes("secret"));
+
+  assert.equal(shouldWriteAutoBackup(null, "2026-12-15"), true);
+  assert.equal(shouldWriteAutoBackup({}, "2026-12-15"), true);
+  assert.equal(
+    shouldWriteAutoBackup({ exportedAt: "2026-12-14T02:00:00.000Z" }, "2026-12-15"),
+    true,
+    "yesterday's backup is stale",
+  );
+  assert.equal(
+    shouldWriteAutoBackup({ exportedAt: "2026-12-15T02:00:00.000Z" }, "2026-12-15"),
+    false,
+    "same day: do not rewrite",
+  );
 });

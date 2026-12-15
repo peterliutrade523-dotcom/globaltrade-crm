@@ -164,6 +164,20 @@ export function normalizePhone(value) {
   return digits.length > 9 ? digits.slice(-9) : digits;
 }
 
+const COUNTRY_ALIASES = {
+  沙特: "沙特阿拉伯",
+  saudiarabia: "沙特阿拉伯",
+  ksa: "沙特阿拉伯",
+  阿联酋: "阿拉伯联合酋长国",
+  uae: "阿拉伯联合酋长国",
+  unitedarabemirates: "阿拉伯联合酋长国",
+};
+
+export function normalizeCountry(value) {
+  const normalized = normalizeText(value);
+  return COUNTRY_ALIASES[normalized] || normalized;
+}
+
 function duplicateReason(candidate, existing) {
   const codeA = String(candidate.customerCode || "")
     .trim()
@@ -181,17 +195,17 @@ function duplicateReason(candidate, existing) {
   const companyB = normalizeText(existing.companyName);
   if (!companyA || companyA !== companyB) return "";
 
-  const phoneA = normalizePhone(candidate.phone);
-  const phoneB = normalizePhone(existing.phone);
-  if (phoneA && phoneB && phoneA === phoneB) return "公司名+电话相同";
-
-  const contactA = normalizeText(candidate.contactName);
-  const contactB = normalizeText(existing.contactName);
-  if (contactA && contactB && contactA === contactB) return "公司名+联系人相同";
-
-  const candidateHasContact = Boolean(emailA || phoneA || contactA);
-  const existingHasContact = Boolean(emailB || phoneB || contactB);
-  if (!candidateHasContact || !existingHasContact) return "公司名相同";
+  // Same normalized company name in the same country (or country unknown on
+  // either side) is a duplicate even when the contact details differ or are
+  // complementary -- e.g. the Bahra case: existing record had a contact
+  // person but no email, the import had email/phone but no contact person,
+  // so company+phone / company+contact matching both missed. Same name in
+  // two different countries is NOT a duplicate.
+  const countryA = normalizeCountry(candidate.country);
+  const countryB = normalizeCountry(existing.country);
+  if (!countryA || !countryB || countryA === countryB) {
+    return "公司名+国家相同";
+  }
   return "";
 }
 
@@ -217,6 +231,122 @@ export function dedupeImportedCustomers(candidates, existingCustomers) {
     }
   });
   return { accepted, duplicates };
+}
+
+const MERGE_FILL_FIELDS = [
+  "contactName",
+  "jobTitle",
+  "phone",
+  "email",
+  "country",
+  "productInterest",
+  "estimatedQuantity",
+  "source",
+  "stage",
+  "nextFollowup",
+];
+
+function isEmptyValue(value) {
+  return value === null || value === undefined || String(value).trim() === "";
+}
+
+/**
+ * Merge a duplicate (source) customer record into the kept (target) record.
+ * Target values always win; source only fills fields the target lacks.
+ * Notes are concatenated (skipped if already present, so a retried merge
+ * does not duplicate them) and followup entries are unioned by id.
+ * Identity fields (id, customerCode, owner, deleted state) stay target's.
+ */
+export function mergeCustomerRecords(target, source) {
+  const merged = { ...(target || {}) };
+  const src = source || {};
+  MERGE_FILL_FIELDS.forEach((field) => {
+    if (isEmptyValue(merged[field]) && !isEmptyValue(src[field])) {
+      merged[field] = src[field];
+    }
+  });
+
+  const targetNotes = String(merged.notes || "").trim();
+  const sourceNotes = String(src.notes || "").trim();
+  if (sourceNotes && !targetNotes.includes(sourceNotes)) {
+    const label = src.customerCode ? `【合并自 ${src.customerCode}】` : "【合并记录】";
+    merged.notes = targetNotes
+      ? `${targetNotes}\n${label}\n${sourceNotes}`
+      : `${label}\n${sourceNotes}`;
+  }
+
+  const followupByKey = new Map();
+  [...(Array.isArray(src.followups) ? src.followups : []),
+   ...(Array.isArray(merged.followups) ? merged.followups : [])].forEach((entry) => {
+    if (!entry) return;
+    const key = entry.id || `${entry.date || ""}|${entry.summary || ""}`;
+    followupByKey.set(key, entry);
+  });
+  merged.followups = Array.from(followupByKey.values()).sort((a, b) =>
+    String(b?.date || "").localeCompare(String(a?.date || "")),
+  );
+
+  merged.customValues = {
+    ...(src.customValues || {}),
+    ...(merged.customValues || {}),
+  };
+  if (
+    (!merged.scoringSelections || Object.keys(merged.scoringSelections).length === 0) &&
+    src.scoringSelections
+  ) {
+    merged.scoringSelections = src.scoringSelections;
+  }
+  if (!(Number(merged.score) > 0) && Number(src.score) > 0) {
+    merged.score = src.score;
+    merged.tier = src.tier || merged.tier;
+  }
+  merged.manualSuperTier = Boolean(merged.manualSuperTier || src.manualSuperTier);
+
+  const createdDates = [merged.createdAt, src.createdAt].filter(Boolean).sort();
+  if (createdDates.length > 0) merged.createdAt = createdDates[0];
+  const contactDates = [merged.lastContact, src.lastContact].filter(Boolean).sort();
+  if (contactDates.length > 0) merged.lastContact = contactDates[contactDates.length - 1];
+
+  return merged;
+}
+
+/**
+ * Build the daily auto-backup snapshot stored in crm_meta
+ * (key auto_backup_latest). Same shape as the manual JSON export so it can
+ * be restored through the existing restore path; passwords never included.
+ */
+export function buildAutoBackupSnapshot(data, exportedAt) {
+  const src = data || {};
+  return {
+    app: "GlobalTrade CRM",
+    schemaVersion: 3,
+    exportedAt: exportedAt || new Date().toISOString(),
+    passwordsStripped: true,
+    autoBackup: true,
+    data: {
+      customers: Array.isArray(src.customers) ? src.customers : [],
+      teamMembers: stripMemberPasswords(src.teamMembers),
+      currentUserId: src.currentUserId || "",
+      transferRequests: Array.isArray(src.transferRequests) ? src.transferRequests : [],
+      scoringDimensions: src.scoringDimensions || [],
+      codeRules: src.codeRules || null,
+      usedCodesHistory: Array.isArray(src.usedCodesHistory) ? src.usedCodesHistory : [],
+      customFieldsConfig: src.customFieldsConfig || null,
+      followupMethods: Array.isArray(src.followupMethods) ? src.followupMethods : [],
+    },
+  };
+}
+
+/** True when no auto backup exists yet or the latest one is not from today (local date). */
+export function shouldWriteAutoBackup(existingBackup, todayStr) {
+  const exportedAt = existingBackup?.exportedAt;
+  if (!exportedAt || typeof exportedAt !== "string") return true;
+  const parsed = new Date(exportedAt);
+  if (Number.isNaN(parsed.getTime())) return true;
+  const localDate = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(
+    parsed.getDate(),
+  ).padStart(2, "0")}`;
+  return localDate !== todayStr;
 }
 
 /** Quote a CSV cell and neutralize spreadsheet formula injection (= + - @...). */
