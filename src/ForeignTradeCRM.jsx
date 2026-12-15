@@ -2498,9 +2498,19 @@ export function ForeignTradeCRM() {
             prefer: 'return=representation',
           });
           if (!Array.isArray(rows) || rows.length === 0) {
-            showToast(`彻底删除「${label}」失败：云端未删除任何记录（可能已被删除或无权限），本地数据保留`, 'error');
-            syncFromCloud(false);
-            return;
+            // 0 rows deleted can mean the record only exists in this
+            // browser's local cache (already deleted/merged in cloud).
+            // Verify absence in cloud; if truly absent, fall through to
+            // local cleanup instead of leaving an undeletable ghost.
+            const existing = await supabaseRestRequest('customers', {
+              method: 'GET',
+              params: `id=eq.${encodeURIComponent(customer.id)}&select=id`,
+            });
+            if (Array.isArray(existing) && existing.length > 0) {
+              showToast(`彻底删除「${label}」失败：云端未删除任何记录（可能无权限），本地数据保留`, 'error');
+              syncFromCloud(false);
+              return;
+            }
           }
         } catch (err) {
           console.warn('彻底删除失败：', err);
