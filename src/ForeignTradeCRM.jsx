@@ -4761,7 +4761,14 @@ function CustomerFormModal({
     onSave(formState);
   };
 
-  const orderedFieldIds = customFieldsConfig?.fieldOrder || DEFAULT_FORM_FIELD_ORDER;
+  const orderedFieldIds = (() => {
+    const base = [...(customFieldsConfig?.fieldOrder || DEFAULT_FORM_FIELD_ORDER)];
+    if (!base.includes('createdAt')) {
+      const idx = base.indexOf('nextFollowup');
+      if (idx >= 0) base.splice(idx, 0, 'createdAt'); else base.push('createdAt');
+    }
+    return base;
+  })();
   const customFieldDefs = customFieldsConfig?.customFields || [];
   const builtInOverrides = customFieldsConfig?.builtInOverrides || {};
 
