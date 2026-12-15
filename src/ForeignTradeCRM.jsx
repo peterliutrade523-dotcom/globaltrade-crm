@@ -473,6 +473,7 @@ const SOURCES = [
   '独立站询盘',
   '展会',
   '转介绍',
+  '邮箱开发',
 ];
 
 const FOLLOWUP_METHODS = [
