@@ -41,6 +41,8 @@ import {
   newId,
   decodeCsvBuffer,
   parseCsvText,
+  summarizeFollowups,
+  FOLLOWUP_METHOD_CATEGORIES,
 } from './syncUtils.js';
 
 // ============================================================================
@@ -3727,6 +3729,7 @@ function DashboardView({
   const currentMonthStr = todayStr.slice(0, 7);
   const [selectedGrowthMonth, setSelectedGrowthMonth] = useState(currentMonthStr);
   const [selectedGrowthDate, setSelectedGrowthDate] = useState('');
+  const [selectedFollowupDate, setSelectedFollowupDate] = useState(todayStr);
 
   const growthStats = useMemo(() => {
     const monthSet = new Set([currentMonthStr]);
@@ -3771,6 +3774,17 @@ function DashboardView({
       maxDailyCount,
     };
   }, [visibleCustomers, currentMonthStr, todayStr, selectedGrowthMonth, selectedGrowthDate]);
+
+  const followupBoard = useMemo(
+    () => summarizeFollowups(visibleCustomers || [], selectedFollowupDate || todayStr),
+    [visibleCustomers, selectedFollowupDate, todayStr]
+  );
+  const isFollowupToday = (selectedFollowupDate || todayStr) === todayStr;
+  const followupMethodChips = FOLLOWUP_METHOD_CATEGORIES.filter(
+    ({ key }) =>
+      ['email', 'whatsapp', 'linkedin', 'wechat', 'phone'].includes(key) ||
+      (followupBoard.methodCounts[key] || 0) > 0
+  );
 
   return (
     <div className="space-y-4">
@@ -3858,6 +3872,155 @@ function DashboardView({
           <div className="text-2xl font-bold text-stone-900 mt-1">{stats.upcoming3}</div>
           <div className="text-[11px] text-stone-400 mt-1">提前准备沟通要点</div>
         </button>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-stone-200/90 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-stone-900">每日跟进看板</h3>
+            <p className="text-[11px] text-stone-500 mt-0.5">
+              {isFollowupToday ? '今天' : followupBoard.date} 跟进了{' '}
+              <span className="font-bold text-stone-900">{followupBoard.customerCount}</span> 位客户
+              · 共 <span className="font-bold text-stone-900">{followupBoard.recordCount}</span>{' '}
+              条跟进记录
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-stone-500">查看日期：</span>
+            <input
+              type="date"
+              value={selectedFollowupDate}
+              onChange={(e) => setSelectedFollowupDate(e.target.value || todayStr)}
+              className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-stone-800 font-medium"
+            />
+            {!isFollowupToday && (
+              <button
+                type="button"
+                onClick={() => setSelectedFollowupDate(todayStr)}
+                className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-100 text-stone-700 font-medium"
+              >
+                回到今天
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-xl border border-stone-200/80 bg-stone-50/60 p-3">
+            <div className="text-xs text-stone-500">
+              {isFollowupToday ? '今日' : '当日'}跟进客户
+            </div>
+            <div className="text-2xl font-bold text-[#0f4c5c] mt-1">
+              {followupBoard.customerCount}
+              <span className="text-xs font-medium text-stone-500 ml-1">位</span>
+            </div>
+            <div className="text-[11px] text-stone-400 mt-1">
+              同一客户多次跟进只算 1 位
+            </div>
+          </div>
+          <div className="rounded-xl border border-stone-200/80 bg-stone-50/60 p-3">
+            <div className="text-xs text-stone-500">
+              {isFollowupToday ? '今日' : '当日'}跟进记录
+            </div>
+            <div className="text-2xl font-bold text-[#0f4c5c] mt-1">
+              {followupBoard.recordCount}
+              <span className="text-xs font-medium text-stone-500 ml-1">条</span>
+            </div>
+            <div className="text-[11px] text-stone-400 mt-1">一条互动一条记录</div>
+          </div>
+          <div className="rounded-xl border border-stone-200/80 bg-stone-50/60 p-3">
+            <div className="text-xs text-stone-500">本周累计（周一至周日）</div>
+            <div className="text-2xl font-bold text-stone-900 mt-1">
+              {followupBoard.week.customerCount}
+              <span className="text-xs font-medium text-stone-500 ml-1">位客户</span>
+            </div>
+            <div className="text-[11px] text-stone-400 mt-1">
+              {followupBoard.week.start} ~ {followupBoard.week.end} ·{' '}
+              {followupBoard.week.recordCount} 条记录
+            </div>
+          </div>
+          <div className="rounded-xl border border-stone-200/80 bg-stone-50/60 p-3">
+            <div className="text-xs text-stone-500">本月累计（{followupBoard.month.month}）</div>
+            <div className="text-2xl font-bold text-stone-900 mt-1">
+              {followupBoard.month.customerCount}
+              <span className="text-xs font-medium text-stone-500 ml-1">位客户</span>
+            </div>
+            <div className="text-[11px] text-stone-400 mt-1">
+              共 {followupBoard.month.recordCount} 条记录
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {followupMethodChips.map(({ key, label }) => {
+            const count = followupBoard.methodCounts[key] || 0;
+            const otherDetail =
+              key === 'other' && count > 0
+                ? Object.entries(followupBoard.otherRawCounts)
+                    .map(([raw, rawCount]) => `${raw} ${rawCount}`)
+                    .join('、')
+                : '';
+            return (
+              <div
+                key={key}
+                className={`px-3 py-2 rounded-xl border text-xs ${
+                  count > 0
+                    ? 'border-[#146b7d]/30 bg-[#146b7d]/5 text-stone-800'
+                    : 'border-stone-200/80 bg-stone-50/60 text-stone-400'
+                }`}
+                title={otherDetail || undefined}
+              >
+                <span className="font-medium">{label}</span>{' '}
+                <span className={`font-bold ${count > 0 ? 'text-[#0f4c5c]' : ''}`}>{count}</span>
+                {otherDetail && <span className="text-stone-500">（{otherDetail}）</span>}
+              </div>
+            );
+          })}
+        </div>
+
+        {followupBoard.entries.length === 0 ? (
+          <div className="py-5 text-center text-xs text-stone-400 bg-stone-50/60 rounded-xl border border-stone-100">
+            {followupBoard.date} 暂无跟进记录
+          </div>
+        ) : (
+          <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+            {followupBoard.entries.map((item) => {
+              const c = item.customer;
+              return (
+                <button
+                  key={item.entryId}
+                  type="button"
+                  onClick={() => onOpenCustomer(c)}
+                  className="w-full text-left p-3 rounded-xl border border-stone-200/80 bg-stone-50/50 hover:bg-[#d9eaf0]/50 hover:border-stone-300 transition-colors"
+                  title="点击打开客户详情"
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    {c.customerCode && (
+                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-stone-200/80 text-stone-700 shrink-0">
+                        {c.customerCode}
+                      </span>
+                    )}
+                    <span className="font-semibold text-sm text-stone-900 truncate">
+                      {c.companyName || c.contactName || '未命名客户'}
+                    </span>
+                    {c.companyName && c.contactName && (
+                      <span className="text-xs text-stone-500 truncate">{c.contactName}</span>
+                    )}
+                    <span className="text-[11px] px-2 py-0.5 rounded font-semibold bg-[#146b7d]/10 text-[#0f4c5c] shrink-0">
+                      {item.methodKey === 'other' ? item.methodRaw : item.methodLabel}
+                    </span>
+                    {item.time && (
+                      <span className="text-[11px] text-stone-400 shrink-0">{item.time}</span>
+                    )}
+                  </div>
+                  {item.summary && (
+                    <div className="text-xs text-stone-500 mt-1 break-words">{item.summary}</div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="bg-white rounded-2xl border border-stone-200/90 p-4 space-y-3">

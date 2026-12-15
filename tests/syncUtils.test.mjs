@@ -12,6 +12,8 @@ import {
   mergeCustomerRecords,
   buildAutoBackupSnapshot,
   shouldWriteAutoBackup,
+  normalizeFollowupMethod,
+  summarizeFollowups,
 } from "../src/syncUtils.js";
 
 test("sync echo: three polling clients never overwrite a teammate member change", () => {
@@ -374,4 +376,72 @@ test("auto backup snapshot strips passwords and daily gate works", () => {
     false,
     "same day: do not rewrite",
   );
+});
+
+test("daily follow-up board: method normalization covers common spellings", () => {
+  assert.equal(normalizeFollowupMethod("Email").key, "email");
+  assert.equal(normalizeFollowupMethod("邮件").key, "email");
+  assert.equal(normalizeFollowupMethod("WhatsApp").key, "whatsapp");
+  assert.equal(normalizeFollowupMethod("LinkedIn消息").key, "linkedin");
+  assert.equal(normalizeFollowupMethod("领英").key, "linkedin");
+  assert.equal(normalizeFollowupMethod("WeChat").key, "wechat");
+  assert.equal(normalizeFollowupMethod("微信").key, "wechat");
+  assert.equal(normalizeFollowupMethod("Phone Call").key, "phone");
+  assert.equal(normalizeFollowupMethod("电话").key, "phone");
+  assert.equal(normalizeFollowupMethod("Facebook消息").key, "facebook");
+  assert.equal(normalizeFollowupMethod("面谈").key, "meeting");
+  const other = normalizeFollowupMethod("展会");
+  assert.equal(other.key, "other");
+  assert.equal(other.raw, "展会", "unknown method keeps its original label");
+  assert.equal(normalizeFollowupMethod("").raw, "未填写");
+});
+
+test("daily follow-up board: dedupes customers, counts records, week and month", () => {
+  // 2026-12-15 is a Tuesday; its week is Mon 2026-12-14 .. Sun 2026-12-20.
+  const customers = [
+    {
+      id: "c1",
+      customerCode: "SA-0013",
+      followups: [
+        { id: "f1", date: "2026-12-15 14:42", method: "Email", summary: "回信确认需求" },
+        { id: "f2", date: "2026-12-15 15:00", method: "WhatsApp", summary: "自我介绍" },
+        { id: "f3", date: "2026-12-14", method: "Email", summary: "首封开发信" },
+        { id: "f4", date: "2026-12-01", method: "领英", summary: "月初联系" },
+        { id: "f5", date: "2026-11-30", method: "Email", summary: "上月记录" },
+      ],
+    },
+    {
+      id: "c2",
+      customerCode: "SA-0006",
+      followups: [
+        { id: "f6", date: "2026-12-15", method: "邮件", summary: "开发信" },
+        { id: "f7", date: "2026-12-15", method: "展会", summary: "展会见面" },
+      ],
+    },
+    { id: "c3", customerCode: "SA-0007", followups: [] },
+    { id: "c4", customerCode: "SA-0008" },
+  ];
+
+  const board = summarizeFollowups(customers, "2026-12-15");
+  assert.equal(board.customerCount, 2, "same customer twice in a day counts once");
+  assert.equal(board.recordCount, 4, "every record counts");
+  assert.equal(board.methodCounts.email, 2);
+  assert.equal(board.methodCounts.whatsapp, 1);
+  assert.equal(board.methodCounts.other, 1);
+  assert.deepEqual(board.otherRawCounts, { "展会": 1 });
+  assert.equal(board.entries.length, 4);
+  assert.equal(board.entries[0].entryId, "f2", "newest first");
+  assert.equal(board.entries[0].customer.id, "c1");
+
+  assert.equal(board.week.start, "2026-12-14");
+  assert.equal(board.week.end, "2026-12-20");
+  assert.equal(board.week.customerCount, 2);
+  assert.equal(board.week.recordCount, 5);
+  assert.equal(board.month.customerCount, 2);
+  assert.equal(board.month.recordCount, 6, "November record excluded");
+
+  const empty = summarizeFollowups(customers, "2026-12-16");
+  assert.equal(empty.customerCount, 0);
+  assert.equal(empty.recordCount, 0);
+  assert.equal(empty.week.recordCount, 5, "week total still covers the week");
 });

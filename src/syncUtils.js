@@ -520,3 +520,166 @@ export function parseCsvText(text) {
     return obj;
   });
 }
+
+/**
+ * Daily follow-up board (每日跟进看板): read-only statistics over each
+ * customer's followups array. Entries are { id, date, method, stageAfter,
+ * summary, nextDate } where date is "YYYY-MM-DD" or "YYYY-MM-DD HH:mm".
+ * One interaction = one record; customer counts are de-duplicated while
+ * record counts keep every entry.
+ */
+export const FOLLOWUP_METHOD_CATEGORIES = [
+  { key: 'email', label: '邮件' },
+  { key: 'whatsapp', label: 'WhatsApp' },
+  { key: 'linkedin', label: '领英' },
+  { key: 'wechat', label: '微信' },
+  { key: 'phone', label: '电话' },
+  { key: 'facebook', label: 'Facebook' },
+  { key: 'meeting', label: '面谈' },
+  { key: 'other', label: '其他' },
+];
+
+/** Normalize a free-form follow-up method into a board category. */
+export function normalizeFollowupMethod(method) {
+  const raw = String(method || '').trim();
+  const lower = raw.toLowerCase().replace(/[\s_-]+/g, '');
+  if (!raw) return { key: 'other', label: '其他', raw: '未填写' };
+  if (lower.includes('whatsapp') || lower === 'wa') {
+    return { key: 'whatsapp', label: 'WhatsApp', raw };
+  }
+  if (lower.includes('linkedin') || raw.includes('领英')) {
+    return { key: 'linkedin', label: '领英', raw };
+  }
+  if (lower.includes('wechat') || raw.includes('微信')) {
+    return { key: 'wechat', label: '微信', raw };
+  }
+  if (lower.includes('facebook') || lower === 'fb') {
+    return { key: 'facebook', label: 'Facebook', raw };
+  }
+  if (
+    lower.includes('email') ||
+    lower.includes('mail') ||
+    raw.includes('邮件') ||
+    raw.includes('邮箱')
+  ) {
+    return { key: 'email', label: '邮件', raw };
+  }
+  if (
+    lower.includes('phone') ||
+    lower.includes('call') ||
+    raw.includes('电话') ||
+    raw.includes('通话')
+  ) {
+    return { key: 'phone', label: '电话', raw };
+  }
+  if (lower.includes('meeting') || raw.includes('面谈') || raw.includes('拜访')) {
+    return { key: 'meeting', label: '面谈', raw };
+  }
+  return { key: 'other', label: '其他', raw };
+}
+
+/** "2026-12-15 14:42" / "2026/12/15" -> "2026-12-15"; '' when unparseable. */
+export function followupDateKey(dateValue) {
+  const text = String(dateValue || '').trim().replace(/\//g, '-');
+  const match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!match) return '';
+  const [, y, m, d] = match;
+  return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+}
+
+function shiftDateKey(dateKey, offsetDays) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const date = new Date(y, m - 1, d + offsetDays);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Monday..Sunday range containing dateKey. */
+export function weekRangeOf(dateKey) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const day = new Date(y, m - 1, d).getDay(); // 0=Sunday
+  const mondayOffset = day === 0 ? -6 : 1 - day;
+  const start = shiftDateKey(dateKey, mondayOffset);
+  return { start, end: shiftDateKey(start, 6) };
+}
+
+/**
+ * Summarize follow-ups for one selected date, plus the week (Mon-Sun) and
+ * month containing that date. Returns de-duplicated customer counts, record
+ * counts, per-method counts for the selected date (unknown methods grouped
+ * under 其他 with their original labels kept), and the day's entries sorted
+ * newest first, each entry keeping its customer reference.
+ */
+export function summarizeFollowups(customers, selectedDate) {
+  const dateKey = followupDateKey(selectedDate);
+  const week = dateKey ? weekRangeOf(dateKey) : { start: '', end: '' };
+  const monthPrefix = dateKey ? dateKey.slice(0, 7) : '';
+
+  const dayEntries = [];
+  const dayCustomerIds = new Set();
+  const weekCustomerIds = new Set();
+  const monthCustomerIds = new Set();
+  let weekRecordCount = 0;
+  let monthRecordCount = 0;
+  const methodCounts = {};
+  FOLLOWUP_METHOD_CATEGORIES.forEach(({ key }) => {
+    methodCounts[key] = 0;
+  });
+  const otherRawCounts = {};
+
+  (Array.isArray(customers) ? customers : []).forEach((customer) => {
+    const followups = Array.isArray(customer?.followups) ? customer.followups : [];
+    followups.forEach((entry) => {
+      const entryDate = followupDateKey(entry?.date);
+      if (!entryDate || !dateKey) return;
+      if (entryDate >= week.start && entryDate <= week.end) {
+        weekRecordCount += 1;
+        weekCustomerIds.add(customer.id);
+      }
+      if (entryDate.startsWith(monthPrefix)) {
+        monthRecordCount += 1;
+        monthCustomerIds.add(customer.id);
+      }
+      if (entryDate !== dateKey) return;
+      const method = normalizeFollowupMethod(entry?.method);
+      methodCounts[method.key] += 1;
+      if (method.key === 'other') {
+        otherRawCounts[method.raw] = (otherRawCounts[method.raw] || 0) + 1;
+      }
+      dayCustomerIds.add(customer.id);
+      dayEntries.push({
+        entryId: entry?.id || `${customer.id}-${dayEntries.length}`,
+        customer,
+        date: String(entry?.date || ''),
+        time: String(entry?.date || '').slice(11, 16),
+        methodKey: method.key,
+        methodLabel: method.label,
+        methodRaw: method.raw,
+        summary: String(entry?.summary || '').trim(),
+        stageAfter: entry?.stageAfter || '',
+      });
+    });
+  });
+
+  dayEntries.sort((a, b) => b.date.localeCompare(a.date));
+
+  return {
+    date: dateKey,
+    customerCount: dayCustomerIds.size,
+    recordCount: dayEntries.length,
+    methodCounts,
+    otherRawCounts,
+    entries: dayEntries,
+    week: {
+      start: week.start,
+      end: week.end,
+      customerCount: weekCustomerIds.size,
+      recordCount: weekRecordCount,
+    },
+    month: {
+      month: monthPrefix,
+      customerCount: monthCustomerIds.size,
+      recordCount: monthRecordCount,
+    },
+  };
+}
