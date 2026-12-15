@@ -191,6 +191,10 @@ function duplicateReason(candidate, existing) {
   const emailB = normalizeEmail(existing.email);
   if (emailA && emailB && emailA === emailB) return "邮箱相同";
 
+  const phoneA0 = normalizePhone(candidate.phone);
+  const phoneB0 = normalizePhone(existing.phone);
+  if (phoneA0 && phoneB0 && phoneA0 === phoneB0) return "电话相同";
+
   const companyA = normalizeText(candidate.companyName);
   const companyB = normalizeText(existing.companyName);
   if (!companyA || companyA !== companyB) return "";
