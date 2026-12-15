@@ -204,6 +204,20 @@ function duplicateReason(candidate, existing) {
   const countryA = normalizeCountry(candidate.country);
   const countryB = normalizeCountry(existing.country);
   if (!countryA || !countryB || countryA === countryB) {
+    // CRM is per-person: same company with two different named contacts
+    // (and different phones when both present) are separate records.
+    const contactA = normalizeText(candidate.contactName);
+    const contactB = normalizeText(existing.contactName);
+    const phoneA = normalizePhone(candidate.phone);
+    const phoneB = normalizePhone(existing.phone);
+    if (
+      contactA &&
+      contactB &&
+      contactA !== contactB &&
+      (!phoneA || !phoneB || phoneA !== phoneB)
+    ) {
+      return "";
+    }
     return "公司名+国家相同";
   }
   return "";
