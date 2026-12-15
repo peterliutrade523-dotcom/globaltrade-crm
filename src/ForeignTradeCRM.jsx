@@ -2365,7 +2365,7 @@ export function ForeignTradeCRM() {
       }
 
       return true;
-    }).sort((a, b) => (a.tier === 'S+' ? 0 : 1) - (b.tier === 'S+' ? 0 : 1));
+    }).sort((a, b) => String(a.customerCode || 'ZZZZ').localeCompare(String(b.customerCode || 'ZZZZ'), undefined, { numeric: true }));
   }, [
     visibleCustomers,
     filterTier,
@@ -4239,19 +4239,23 @@ function CustomersView({
         </div>
       ) : (
         <div
-          className="bg-white rounded-2xl border border-stone-200/90 overflow-x-auto overscroll-x-contain touch-pan-x touch-pan-y w-full"
+          className="bg-white rounded-2xl border border-stone-200/90 overflow-hidden w-full"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          <table className="w-full text-left border-collapse text-xs min-w-[680px] sm:min-w-[780px]">
+          <table className="w-full text-left border-collapse text-xs table-fixed">
+            <colgroup>
+              <col className="w-[9%]" /><col className="w-[26%]" /><col className="w-[17%]" />
+              <col className="w-[15%]" /><col className="w-[13%]" /><col className="w-[7%]" /><col className="w-[13%]" />
+            </colgroup>
             <thead>
               <tr className="border-b border-stone-100 bg-stone-50/80 text-stone-500">
-                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">编号</th>
-                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">客户公司 / 联系人</th>
-                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">国家 / 意向产品</th>
-                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">阶段 / 评级</th>
-                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">添加 / 下次跟进</th>
-                <th className="py-3 px-3.5 font-semibold whitespace-nowrap">归属</th>
-                <th className="py-3 px-3.5 font-semibold text-right whitespace-nowrap">操作</th>
+                <th className="py-2.5 px-2 font-semibold whitespace-nowrap">编号</th>
+                <th className="py-2.5 px-2 font-semibold whitespace-nowrap">客户公司 / 联系人</th>
+                <th className="py-2.5 px-2 font-semibold whitespace-nowrap">国家 / 意向产品</th>
+                <th className="py-2.5 px-2 font-semibold whitespace-nowrap">阶段 / 评级</th>
+                <th className="py-2.5 px-2 font-semibold whitespace-nowrap">添加 / 下次跟进</th>
+                <th className="py-2.5 px-2 font-semibold whitespace-nowrap">归属</th>
+                <th className="py-2.5 px-2 font-semibold text-right whitespace-nowrap">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -4259,28 +4263,28 @@ function CustomersView({
                 const fStatus = getFollowupStatus(c.nextFollowup, c.stage);
                 return (
                   <tr key={c.id} className="hover:bg-stone-50/70">
-                    <td className="py-3 px-3.5 font-mono font-semibold text-stone-700 whitespace-nowrap">
+                    <td className="py-2.5 px-2 font-mono font-semibold text-stone-700 whitespace-nowrap">
                       {c.customerCode || '-'}
                     </td>
-                    <td className="py-3 px-3.5">
+                    <td className="py-2.5 px-2">
                       <button
                         type="button"
                         onClick={() => onOpenDrawer(c)}
-                        className="font-semibold text-stone-900 hover:underline text-left block"
+                        className="font-semibold text-stone-900 hover:underline text-left block truncate"
                       >
                         {c.companyName || c.contactName || '未命名客户'}
                       </button>
-                      <div className="text-stone-500 mt-0.5">
+                      <div className="text-stone-500 mt-0.5 truncate">
                         {[c.contactName, c.jobTitle].filter(Boolean).join(' · ') || '-'}
                       </div>
                     </td>
-                    <td className="py-3 px-3.5">
-                      <div className="text-stone-800 font-medium">{c.country || '-'}</div>
-                      <div className="text-stone-500 mt-0.5 truncate max-w-[220px]">
+                    <td className="py-2.5 px-2">
+                      <div className="text-stone-800 font-medium truncate">{c.country || '-'}</div>
+                      <div className="text-stone-500 mt-0.5 truncate">
                         {c.productInterest || '-'}
                       </div>
                     </td>
-                    <td className="py-3 px-3.5 whitespace-nowrap">
+                    <td className="py-2.5 px-2 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
                         <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 font-medium">
                           {c.stage}
@@ -4294,7 +4298,7 @@ function CustomersView({
                         </span>
                       </div>
                     </td>
-                    <td className="py-3 px-3.5 whitespace-nowrap">
+                    <td className="py-2.5 px-2 whitespace-nowrap">
                       <span
                         className={`font-mono block ${
                           fStatus === 'overdue'
@@ -4310,8 +4314,8 @@ function CustomersView({
                         添加: {getCustomerCreatedDateStr(c)}
                       </span>
                     </td>
-                    <td className="py-3 px-3.5 text-stone-600 whitespace-nowrap">{c.ownerName}</td>
-                    <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                    <td className="py-2.5 px-2 text-stone-600 whitespace-nowrap">{c.ownerName}</td>
+                    <td className="py-2.5 px-2 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
