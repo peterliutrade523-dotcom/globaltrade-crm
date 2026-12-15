@@ -4244,8 +4244,8 @@ function CustomersView({
         >
           <table className="w-full text-left border-collapse text-xs table-fixed">
             <colgroup>
-              <col className="w-[8%]" /><col className="w-[23%]" /><col className="w-[15%]" />
-              <col className="w-[14%]" /><col className="w-[11%]" /><col className="w-[6%]" /><col className="w-[23%]" />
+              <col className="w-[7%]" /><col className="w-[21%]" /><col className="w-[13%]" />
+              <col className="w-[16%]" /><col className="w-[12%]" /><col className="w-[6%]" /><col className="w-[25%]" />
             </colgroup>
             <thead>
               <tr className="border-b border-stone-100 bg-stone-50/80 text-stone-500">
@@ -4262,7 +4262,7 @@ function CustomersView({
               {customers.map((c) => {
                 const fStatus = getFollowupStatus(c.nextFollowup, c.stage);
                 return (
-                  <tr key={c.id} className="hover:bg-stone-50/70">
+                  <tr key={c.id} className="hover:bg-[#d9eaf0] transition-colors">
                     <td className="py-2.5 px-2 font-mono font-semibold text-stone-700 whitespace-nowrap">
                       {c.customerCode || '-'}
                     </td>
