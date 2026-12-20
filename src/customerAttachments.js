@@ -53,3 +53,14 @@ export function isAttachmentsBackendMissing(error) {
 
 export const ATTACHMENTS_SETUP_HINT =
   '附件功能尚未开通：请管理员在 Supabase 后台 SQL Editor 执行仓库 supabase/migrations/005_customer_attachments.sql，执行后刷新本页即可。客户资料不受影响。';
+
+// 浏览器内可预览类型：PDF/图片/文本；Word/Excel/PPT/DWG 等返回 none，界面明示需下载。
+export function attachmentPreviewKind(fileName = '', mimeType = '') {
+  const ext = attachmentExt(fileName);
+  const mime = String(mimeType || '').toLowerCase();
+  if (ext === 'pdf' || mime === 'application/pdf') return 'pdf';
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext) || mime.startsWith('image/')) return 'image';
+  if (['txt', 'csv'].includes(ext) || mime.startsWith('text/')) return 'text';
+  return 'none';
+}
+export const ATTACHMENT_PREVIEW_URL_SECONDS = 1800; // 预览签名链接30分钟

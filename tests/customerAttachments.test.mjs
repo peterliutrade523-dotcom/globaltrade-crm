@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   validateAttachmentFile, buildAttachmentPath, formatFileSize,
-  isAttachmentsBackendMissing, ATTACHMENT_MAX_BYTES,
+  isAttachmentsBackendMissing, ATTACHMENT_MAX_BYTES, attachmentPreviewKind,
 } from '../src/customerAttachments.js';
 
 test('attachment validation: size and type limits', () => {
@@ -33,4 +33,16 @@ test('missing backend detection for friendly setup hint', () => {
   assert.equal(isAttachmentsBackendMissing({ message: 'Bucket not found' }), true);
   assert.equal(isAttachmentsBackendMissing({ message: 'permission denied for table customers' }), false);
   assert.equal(isAttachmentsBackendMissing(null), false);
+});
+
+test('preview kind: pdf/image/text in CRM, office/cad need download', () => {
+  assert.equal(attachmentPreviewKind('方案.pdf'), 'pdf');
+  assert.equal(attachmentPreviewKind('x', 'application/pdf'), 'pdf');
+  assert.equal(attachmentPreviewKind('图.PNG'), 'image');
+  assert.equal(attachmentPreviewKind('a.txt'), 'text');
+  assert.equal(attachmentPreviewKind('a.csv'), 'text');
+  assert.equal(attachmentPreviewKind('方案.docx'), 'none');
+  assert.equal(attachmentPreviewKind('报价.xlsx'), 'none');
+  assert.equal(attachmentPreviewKind('drawing.dwg'), 'none');
+  assert.equal(attachmentPreviewKind('pack.zip'), 'none');
 });

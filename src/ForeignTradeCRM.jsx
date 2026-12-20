@@ -22,6 +22,7 @@ import {
   Calendar,
   LogOut,
   Paperclip,
+  Eye,
 } from 'lucide-react';
 import {
   MetaSyncGuard,
@@ -48,7 +49,7 @@ import {
 import {
   ATTACHMENTS_BUCKET, ATTACHMENT_ACCEPT, ATTACHMENTS_SETUP_HINT,
   validateAttachmentFile, buildAttachmentPath, formatFileSize,
-  isAttachmentsBackendMissing,
+  isAttachmentsBackendMissing, attachmentPreviewKind, ATTACHMENT_PREVIEW_URL_SECONDS,
 } from './customerAttachments.js';
 
 // ============================================================================
@@ -5324,6 +5325,7 @@ function CustomerAttachments({ customer, supabaseClient, currentProfile, isAdmin
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(null); // {item,kind,url,text,loading,error}
   const fileRef = useRef(null);
   const canManage = isAdmin || customer?.ownerId === currentProfile?.id;
 
@@ -5396,6 +5398,43 @@ function CustomerAttachments({ customer, supabaseClient, currentProfile, isAdmin
     window.open(data.signedUrl, '_blank', 'noopener');
   };
 
+  const handlePreview = async (item) => {
+    const kind = attachmentPreviewKind(item.file_name, item.mime_type);
+    if (kind === 'none') {
+      setPreview({ item, kind, url: '', text: '', loading: false, error: '' });
+      return;
+    }
+    setPreview({ item, kind, url: '', text: '', loading: true, error: '' });
+    const { data, error: err } = await supabaseClient.storage
+      .from(ATTACHMENTS_BUCKET)
+      .createSignedUrl(item.storage_path, ATTACHMENT_PREVIEW_URL_SECONDS);
+    if (err || !data?.signedUrl) {
+      setPreview({ item, kind, url: '', text: '', loading: false, error: `预览链接生成失败：${err?.message || '未知错误'}，可点下载查看。` });
+      return;
+    }
+    if (kind === 'text') {
+      try {
+        const resp = await fetch(data.signedUrl);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const full = await resp.text();
+        const LIMIT = 200000;
+        setPreview({ item, kind, url: data.signedUrl, loading: false, error: '',
+          text: full.length > LIMIT ? `${full.slice(0, LIMIT)}\n\n……（内容较长，仅预览前部分，完整内容请下载）` : full });
+      } catch (e) {
+        setPreview({ item, kind, url: data.signedUrl, text: '', loading: false, error: `文本预览失败：${e.message}，可点下载查看。` });
+      }
+      return;
+    }
+    setPreview({ item, kind, url: data.signedUrl, text: '', loading: false, error: '' });
+  };
+
+  useEffect(() => {
+    if (!preview) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setPreview(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [preview]);
+
   const handleDelete = async (item) => {
     if (!canManage) { showToast?.('只有管理员或客户负责人可以删除附件。', 'error'); return; }
     if (!window.confirm(`永久删除附件「${item.file_name}」？删除后不能恢复。`)) return;
@@ -5462,6 +5501,10 @@ function CustomerAttachments({ customer, supabaseClient, currentProfile, isAdmin
                   {item.uploaded_by_name ? ` · ${item.uploaded_by_name}` : ''}
                 </div>
               </div>
+              <button type="button" onClick={() => handlePreview(item)}
+                className="px-2.5 py-1.5 rounded-lg bg-[#146b7d] text-white hover:bg-[#0f4c5c] font-medium flex items-center gap-1 shrink-0">
+                <Eye className="w-3.5 h-3.5" /><span>打开</span>
+              </button>
               <button type="button" onClick={() => handleDownload(item)}
                 className="px-2.5 py-1.5 rounded-lg border border-stone-200 text-stone-700 hover:bg-stone-100 font-medium flex items-center gap-1 shrink-0">
                 <Download className="w-3.5 h-3.5" /><span>下载</span>
@@ -5474,6 +5517,50 @@ function CustomerAttachments({ customer, supabaseClient, currentProfile, isAdmin
               )}
             </div>
           ))}
+        </div>
+      )}
+      {preview && (
+        <div className="fixed inset-0 z-[80] bg-[#0f4c5c]/60 flex items-center justify-center p-3 sm:p-6" onClick={() => setPreview(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl h-[92vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 px-4 py-3 border-b border-stone-200">
+              <div className="min-w-0 flex-1">
+                <div className="font-bold text-stone-900 truncate" title={preview.item.file_name}>{preview.item.file_name}</div>
+                <div className="text-stone-400">{formatFileSize(preview.item.file_size)} · CRM内预览</div>
+              </div>
+              <button type="button" onClick={() => handleDownload(preview.item)}
+                className="px-3 py-1.5 rounded-lg border border-stone-200 text-stone-700 hover:bg-stone-100 font-medium flex items-center gap-1 shrink-0">
+                <Download className="w-3.5 h-3.5" /><span>下载</span>
+              </button>
+              <button type="button" onClick={() => setPreview(null)} aria-label="关闭预览"
+                className="px-3 py-1.5 rounded-lg bg-[#146b7d] text-white hover:bg-[#0f4c5c] font-medium flex items-center gap-1 shrink-0">
+                <X className="w-3.5 h-3.5" /><span>关闭</span>
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 bg-stone-100">
+              {preview.loading ? (
+                <div className="h-full flex items-center justify-center text-stone-500">预览加载中…</div>
+              ) : preview.error ? (
+                <div className="h-full flex items-center justify-center p-6 text-center text-stone-600 leading-relaxed">{preview.error}</div>
+              ) : preview.kind === 'pdf' ? (
+                <iframe title={preview.item.file_name} src={preview.url} className="w-full h-full border-0 bg-white" />
+              ) : preview.kind === 'image' ? (
+                <div className="h-full overflow-auto flex items-center justify-center p-4">
+                  <img src={preview.url} alt={preview.item.file_name} className="max-w-full max-h-full object-contain bg-white shadow" />
+                </div>
+              ) : preview.kind === 'text' ? (
+                <pre className="h-full overflow-auto p-4 bg-white text-stone-800 whitespace-pre-wrap break-words font-mono text-[13px] leading-relaxed">{preview.text}</pre>
+              ) : (
+                <div className="h-full flex flex-col items-center justify-center p-6 text-center gap-3">
+                  <Paperclip className="w-10 h-10 text-stone-400" />
+                  <div className="text-stone-700 leading-relaxed">这种格式（Word / Excel / PPT / DWG 等）浏览器里不能直接预览。<br />请点右上角「下载」后用对应软件打开。PDF、图片、TXT/CSV 可在 CRM 内直接打开。</div>
+                  <button type="button" onClick={() => handleDownload(preview.item)}
+                    className="px-4 py-2 rounded-xl bg-[#146b7d] text-white hover:bg-[#0f4c5c] font-semibold flex items-center gap-1">
+                    <Download className="w-4 h-4" /><span>下载文件</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
