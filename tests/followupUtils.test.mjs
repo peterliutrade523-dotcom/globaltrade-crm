@@ -34,3 +34,9 @@ test('default next date never re-saves an overdue date', () => {
   assert.equal(defaultNextFollowupDate('', today), '2026-12-22');
   assert.equal(defaultNextFollowupDate('2026-12-27', today), '2026-12-27');
 });
+
+test('first contact defaults to two weeks out', () => {
+  const today = '2026-12-20';
+  assert.equal(defaultNextFollowupDate('', today, true), '2027-01-03');
+  assert.equal(defaultNextFollowupDate('2026-12-27', today, true), '2027-01-03');
+});

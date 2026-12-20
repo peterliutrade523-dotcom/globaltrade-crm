@@ -61,12 +61,13 @@ export function getFollowupStatus(nextFollowupStr, stage, lastContactStr = '', t
   return 'future';
 }
 
-// Default "next follow-up" offered when writing a follow-up record:
-// keep a still-future scheduled date, otherwise push out from today
-// instead of re-saving an already-overdue date.
-export function defaultNextFollowupDate(existingNextFollowup, todayStr = getTodayStr()) {
-  if (existingNextFollowup && existingNextFollowup > todayStr) return existingNextFollowup;
+// Default "next follow-up" offered when writing a follow-up record.
+// First contact: two weeks out (a reply naturally brings it forward).
+// Later contacts: keep a still-future scheduled date, otherwise push
+// out from today instead of re-saving an already-overdue date.
+export function defaultNextFollowupDate(existingNextFollowup, todayStr = getTodayStr(), isFirstContact = false) {
+  if (!isFirstContact && existingNextFollowup && existingNextFollowup > todayStr) return existingNextFollowup;
   const d = new Date(`${todayStr}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 2);
+  d.setUTCDate(d.getUTCDate() + (isFirstContact ? 14 : 2));
   return d.toISOString().slice(0, 10);
 }

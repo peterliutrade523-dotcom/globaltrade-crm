@@ -5559,7 +5559,7 @@ function CustomerDetailDrawer({
   const [method, setMethod] = useState(followupMethods?.[0] || FOLLOWUP_METHODS[0]);
   const [stageAfter, setStageAfter] = useState(customer?.stage || STAGES[0].id);
   const [summary, setSummary] = useState('');
-  const [nextDate, setNextDate] = useState(defaultNextFollowupDate(customer?.nextFollowup));
+  const [nextDate, setNextDate] = useState(defaultNextFollowupDate(customer?.nextFollowup, undefined, !(customer?.followups?.length)));
   const [isAddingMethod, setIsAddingMethod] = useState(false);
   const [customMethodInput, setCustomMethodInput] = useState('');
   const [followupSortOrder, setFollowupSortOrder] = useState('desc');
@@ -5603,7 +5603,7 @@ function CustomerDetailDrawer({
 
   useEffect(() => {
     setStageAfter(customer?.stage || STAGES[0].id);
-    setNextDate(defaultNextFollowupDate(customer?.nextFollowup));
+    setNextDate(defaultNextFollowupDate(customer?.nextFollowup, undefined, !(customer?.followups?.length)));
   }, [customer]);
 
   const handleSubmit = (e) => {
