@@ -21,6 +21,7 @@ import {
   ArrowRightLeft,
   Calendar,
   LogOut,
+  Paperclip,
 } from 'lucide-react';
 import {
   MetaSyncGuard,
@@ -44,6 +45,11 @@ import {
   summarizeFollowups,
   FOLLOWUP_METHOD_CATEGORIES,
 } from './syncUtils.js';
+import {
+  ATTACHMENTS_BUCKET, ATTACHMENT_ACCEPT, ATTACHMENTS_SETUP_HINT,
+  validateAttachmentFile, buildAttachmentPath, formatFileSize,
+  isAttachmentsBackendMissing,
+} from './customerAttachments.js';
 
 // ============================================================================
 // 1. 常量与基础业务配置
@@ -3595,6 +3601,10 @@ export function ForeignTradeCRM() {
           onAddFollowup={handleAddFollowup}
           onUpdateFollowup={handleUpdateFollowup}
           onDeleteFollowup={handleDeleteFollowup}
+          supabaseClient={supabaseClient}
+          currentProfile={currentProfile}
+          isAdmin={isAdmin}
+          showToast={showToast}
         />
       )}
 
@@ -5306,6 +5316,170 @@ function CustomerFormModal({
   );
 }
 
+
+// 客户附件：文件存 Supabase Storage 私有桶，元数据存 customer_attachments 表。
+// migration 005 未执行时显示开通提示，不影响客户资料其他部分。
+function CustomerAttachments({ customer, supabaseClient, currentProfile, isAdmin, showToast }) {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef(null);
+  const canManage = isAdmin || customer?.ownerId === currentProfile?.id;
+
+  const load = async () => {
+    if (!supabaseClient || !customer?.id) { setLoading(false); return; }
+    setLoading(true);
+    const { data, error: err } = await supabaseClient
+      .from('customer_attachments')
+      .select('*')
+      .eq('customer_id', customer.id)
+      .order('created_at', { ascending: false });
+    setLoading(false);
+    if (err) {
+      setError(isAttachmentsBackendMissing(err) ? ATTACHMENTS_SETUP_HINT : `附件加载失败：${err.message}`);
+      setItems([]);
+      return;
+    }
+    setError('');
+    setItems(data || []);
+  };
+
+  useEffect(() => { load(); }, [customer?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleUpload = async (fileList) => {
+    const files = [...(fileList || [])];
+    if (!files.length) return;
+    if (!canManage) { showToast?.('只有管理员或客户负责人可以上传附件。', 'error'); return; }
+    setBusy(true);
+    for (const file of files) {
+      const invalid = validateAttachmentFile(file);
+      if (invalid) { showToast?.(invalid, 'error'); continue; }
+      const path = buildAttachmentPath(customer.id, file.name, newId('att'));
+      const { error: upErr } = await supabaseClient.storage
+        .from(ATTACHMENTS_BUCKET)
+        .upload(path, file, { contentType: file.type || undefined, upsert: false });
+      if (upErr) {
+        showToast?.(isAttachmentsBackendMissing(upErr) ? ATTACHMENTS_SETUP_HINT : `上传失败：${upErr.message}`, 'error');
+        continue;
+      }
+      const { error: metaErr } = await supabaseClient.from('customer_attachments').insert({
+        customer_id: customer.id,
+        file_name: file.name,
+        storage_path: path,
+        file_size: file.size,
+        mime_type: file.type || '',
+        uploaded_by: currentProfile?.id || null,
+        uploaded_by_name: currentProfile?.name || '',
+      });
+      if (metaErr) {
+        // 元数据没写进去就删掉刚传的文件，不留孤儿文件。
+        await supabaseClient.storage.from(ATTACHMENTS_BUCKET).remove([path]).catch(() => {});
+        showToast?.(isAttachmentsBackendMissing(metaErr) ? ATTACHMENTS_SETUP_HINT : `附件记录保存失败：${metaErr.message}`, 'error');
+        continue;
+      }
+      showToast?.(`已上传附件：${file.name}`);
+    }
+    setBusy(false);
+    if (fileRef.current) fileRef.current.value = '';
+    load();
+  };
+
+  const handleDownload = async (item) => {
+    const { data, error: err } = await supabaseClient.storage
+      .from(ATTACHMENTS_BUCKET)
+      .createSignedUrl(item.storage_path, 300, { download: item.file_name });
+    if (err || !data?.signedUrl) {
+      showToast?.(`下载失败：${err?.message || '无法生成下载链接'}`, 'error');
+      return;
+    }
+    window.open(data.signedUrl, '_blank', 'noopener');
+  };
+
+  const handleDelete = async (item) => {
+    if (!canManage) { showToast?.('只有管理员或客户负责人可以删除附件。', 'error'); return; }
+    if (!window.confirm(`永久删除附件「${item.file_name}」？删除后不能恢复。`)) return;
+    setBusy(true);
+    const { error: err } = await supabaseClient
+      .from('customer_attachments').delete().eq('id', item.id);
+    if (err) {
+      setBusy(false);
+      showToast?.(`删除失败：${err.message}`, 'error');
+      return;
+    }
+    const { error: rmErr } = await supabaseClient.storage
+      .from(ATTACHMENTS_BUCKET).remove([item.storage_path]);
+    setBusy(false);
+    showToast?.(rmErr ? '附件记录已删除，云端文件清理失败，请联系管理员。' : `已删除附件：${item.file_name}`,
+      rmErr ? 'error' : 'success');
+    load();
+  };
+
+  return (
+    <div className="p-4 rounded-xl border border-stone-200/90 bg-white space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="font-bold text-stone-900 flex items-center gap-1.5">
+          <Paperclip className="w-4 h-4 text-stone-600" />
+          <span>附件（{items.length}）</span>
+        </div>
+        {canManage && (
+          <>
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept={ATTACHMENT_ACCEPT}
+              className="hidden"
+              onChange={(e) => handleUpload(e.target.files)}
+            />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+              className="px-3 py-1.5 rounded-xl bg-[#146b7d] text-white font-medium disabled:opacity-50 flex items-center gap-1"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{busy ? '处理中…' : '上传附件'}</span>
+            </button>
+          </>
+        )}
+      </div>
+      <p className="text-stone-400">方案、图纸、报价单存这里，跟着客户走。单文件上限 20MB，支持 PDF、Word、Excel、PPT、图片、ZIP、DWG/DXF。</p>
+      {error && <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 leading-relaxed">{error}</div>}
+      {loading ? (
+        <div className="py-4 text-center text-stone-400">附件加载中…</div>
+      ) : !error && items.length === 0 ? (
+        <div className="py-4 text-center text-stone-400">暂无附件，点右上角上传。</div>
+      ) : (
+        <div className="space-y-2">
+          {items.map((item) => (
+            <div key={item.id} className="flex items-center gap-2 p-2.5 rounded-lg border border-stone-200/80 hover:bg-stone-50">
+              <div className="min-w-0 flex-1">
+                <div className="font-medium text-stone-800 truncate" title={item.file_name}>{item.file_name}</div>
+                <div className="text-stone-400 mt-0.5">
+                  {formatFileSize(item.file_size)}
+                  {' · '}{String(item.created_at || '').slice(0, 16).replace('T', ' ')}
+                  {item.uploaded_by_name ? ` · ${item.uploaded_by_name}` : ''}
+                </div>
+              </div>
+              <button type="button" onClick={() => handleDownload(item)}
+                className="px-2.5 py-1.5 rounded-lg border border-stone-200 text-stone-700 hover:bg-stone-100 font-medium flex items-center gap-1 shrink-0">
+                <Download className="w-3.5 h-3.5" /><span>下载</span>
+              </button>
+              {canManage && (
+                <button type="button" disabled={busy} onClick={() => handleDelete(item)}
+                  className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-medium shrink-0 disabled:opacity-50">
+                  删除
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CustomerDetailDrawer({
   customer,
   followupMethods = FOLLOWUP_METHODS,
@@ -5318,6 +5492,10 @@ function CustomerDetailDrawer({
   onAddFollowup,
   onUpdateFollowup,
   onDeleteFollowup,
+  supabaseClient,
+  currentProfile,
+  isAdmin,
+  showToast,
 }) {
   const [followupDateTime, setFollowupDateTime] = useState(getCurrentDateTimeLocalStr());
   const [method, setMethod] = useState(followupMethods?.[0] || FOLLOWUP_METHODS[0]);
@@ -5488,6 +5666,14 @@ function CustomerDetailDrawer({
               </div>
             )}
           </div>
+
+          <CustomerAttachments
+            customer={customer}
+            supabaseClient={supabaseClient}
+            currentProfile={currentProfile}
+            isAdmin={isAdmin}
+            showToast={showToast}
+          />
 
           <form
             onSubmit={handleSubmit}
