@@ -85,7 +85,6 @@ const DEFAULT_FORM_FIELD_ORDER = [
   'source',
   'stage',
   'createdAt',
-  'nextFollowup',
 ];
 
 const DEFAULT_CUSTOM_FIELDS_CONFIG = {
@@ -2424,7 +2423,7 @@ export function ForeignTradeCRM() {
         source: formState.source,
         stage: formState.stage,
         createdAt: formState.createdAt || existing.createdAt || getTodayStr(),
-        nextFollowup: formState.nextFollowup,
+        nextFollowup: existing.nextFollowup || '',
         notes: formState.notes,
         customValues: formState.customValues || {},
         scoringSelections: formState.scoringSelections,
@@ -2474,8 +2473,8 @@ export function ForeignTradeCRM() {
       ownerId: currentProfile.id,
       ownerName: currentProfile.name,
       createdAt: formState.createdAt || getTodayStr(),
-      lastContact: getTodayStr(),
-      nextFollowup: formState.nextFollowup || getOffsetDateStr(2),
+      lastContact: '',
+      nextFollowup: '',
       notes: formState.notes,
       customValues: formState.customValues || {},
       followups: [],
@@ -2870,8 +2869,8 @@ export function ForeignTradeCRM() {
           ownerId: currentProfile.id,
           ownerName: currentProfile.name,
           createdAt,
-          lastContact: getTodayStr(),
-          nextFollowup: String(row['下次跟进日期'] || row.nextFollowup || getOffsetDateStr(2)).trim(),
+          lastContact: '',
+          nextFollowup: String(row['下次跟进日期'] || row.nextFollowup || '').trim(),
           notes: String(row['备注'] || row.notes || '').trim(),
           customValues: {},
           followups: [],
@@ -4453,7 +4452,7 @@ function CustomersView({
                             : 'text-stone-600'
                         }`}
                       >
-                        {c.nextFollowup || '-'}
+                        {c.nextFollowup || ((c.followups || []).length === 0 ? '待首次接触' : '未定')}
                       </span>
                       <span className="text-[11px] text-stone-400 font-mono block mt-0.5">
                         添加: {getCustomerCreatedDateStr(c)}
@@ -4814,7 +4813,7 @@ function CustomerFormModal({
         source: customer.source || SOURCES[0],
         stage: customer.stage || STAGES[0].id,
         createdAt: getCustomerCreatedDateStr(customer),
-        nextFollowup: customer.nextFollowup || getOffsetDateStr(2),
+        nextFollowup: customer.nextFollowup || '',
         manualSuperTier: customer.tier === 'S+' || Boolean(customer.manualSuperTier),
         notes: customer.notes || '',
         customValues: customer.customValues || {},
@@ -4837,7 +4836,7 @@ function CustomerFormModal({
       source: SOURCES[0],
       stage: STAGES[0].id,
       createdAt: getTodayStr(),
-      nextFollowup: getOffsetDateStr(2),
+      nextFollowup: '',
       manualSuperTier: false,
       notes: '',
       customValues: {},
@@ -4907,7 +4906,9 @@ function CustomerFormModal({
   };
 
   const orderedFieldIds = (() => {
-    const base = [...(customFieldsConfig?.fieldOrder || DEFAULT_FORM_FIELD_ORDER)];
+    const base = [...(customFieldsConfig?.fieldOrder || DEFAULT_FORM_FIELD_ORDER)].filter(
+      (id) => id !== 'nextFollowup'
+    );
     if (!base.includes('createdAt')) {
       const idx = base.indexOf('nextFollowup');
       if (idx >= 0) base.splice(idx, 0, 'createdAt'); else base.push('createdAt');
@@ -5714,7 +5715,10 @@ function CustomerDetailDrawer({
             </div>
             <div>
               <span className="text-stone-400">下次跟进：</span>
-              <span className="font-mono text-stone-800">{customer.nextFollowup || '-'}</span>
+              <span className="font-mono text-stone-800">
+                {customer.nextFollowup ||
+                  ((customer.followups || []).length === 0 ? '待首次接触' : '未定')}
+              </span>
             </div>
             {customer.notes && (
               <div className="sm:col-span-2 pt-2 border-t border-stone-200/70 text-stone-700 leading-relaxed">
