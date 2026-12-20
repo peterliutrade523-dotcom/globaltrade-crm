@@ -361,10 +361,15 @@ export function shouldWriteAutoBackup(existingBackup, todayStr) {
   if (!exportedAt || typeof exportedAt !== "string") return true;
   const parsed = new Date(exportedAt);
   if (Number.isNaN(parsed.getTime())) return true;
-  const localDate = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(
-    parsed.getDate(),
-  ).padStart(2, "0")}`;
-  return localDate !== todayStr;
+  // Compare in Beijing time, matching getTodayStr() in followupUtils.js,
+  // so the daily gate does not depend on the browser timezone.
+  const beijingDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(parsed);
+  return beijingDate !== todayStr;
 }
 
 /** Quote a CSV cell and neutralize spreadsheet formula injection (= + - @...). */

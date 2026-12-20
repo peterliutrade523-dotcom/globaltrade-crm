@@ -1,0 +1,72 @@
+// Follow-up date logic. All "today" calculations use Beijing time
+// (Asia/Shanghai) regardless of the browser's timezone, so a browser
+// set to another region cannot shift overdue warnings by a day.
+
+const BEIJING_TZ = 'Asia/Shanghai';
+
+function beijingParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: BEIJING_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const get = (type) => parts.find((p) => p.type === type)?.value || '';
+  return {
+    year: get('year'),
+    month: get('month'),
+    day: get('day'),
+    hour: get('hour'),
+    minute: get('minute'),
+  };
+}
+
+export function getTodayStr(date = new Date()) {
+  const p = beijingParts(date);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+export function getOffsetDateStr(offsetDays, date = new Date()) {
+  const today = getTodayStr(date);
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+
+export function getCurrentDateTimeLocalStr(date = new Date()) {
+  const p = beijingParts(date);
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+// Status for the overdue/today warning. A customer whose latest contact
+// is on or after the scheduled follow-up date has already handled that
+// due date, so they must not stay in the warning even if no new future
+// date was set yet.
+export function getFollowupStatus(nextFollowupStr, stage, lastContactStr = '', todayStr = getTodayStr()) {
+  if (stage === '已成交') return 'completed';
+  if (!nextFollowupStr) return 'none';
+  const lastContact = String(lastContactStr || '').slice(0, 10);
+  if (nextFollowupStr <= todayStr && lastContact && lastContact >= nextFollowupStr) {
+    return 'none';
+  }
+  if (nextFollowupStr < todayStr) return 'overdue';
+  if (nextFollowupStr === todayStr) return 'today';
+  const dToday = new Date(`${todayStr}T00:00:00Z`);
+  const dNext = new Date(`${nextFollowupStr}T00:00:00Z`);
+  const diffDays = Math.round((dNext - dToday) / (1000 * 60 * 60 * 24));
+  if (diffDays >= 1 && diffDays <= 3) return 'upcoming3';
+  return 'future';
+}
+
+// Default "next follow-up" offered when writing a follow-up record:
+// keep a still-future scheduled date, otherwise push out from today
+// instead of re-saving an already-overdue date.
+export function defaultNextFollowupDate(existingNextFollowup, todayStr = getTodayStr()) {
+  if (existingNextFollowup && existingNextFollowup > todayStr) return existingNextFollowup;
+  const d = new Date(`${todayStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 2);
+  return d.toISOString().slice(0, 10);
+}

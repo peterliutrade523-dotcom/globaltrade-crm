@@ -51,6 +51,10 @@ import {
   validateAttachmentFile, buildAttachmentPath, formatFileSize,
   isAttachmentsBackendMissing, attachmentPreviewKind, ATTACHMENT_PREVIEW_URL_SECONDS,
 } from './customerAttachments.js';
+import {
+  getTodayStr, getOffsetDateStr, getCurrentDateTimeLocalStr,
+  getFollowupStatus, defaultNextFollowupDate,
+} from './followupUtils.js';
 
 // ============================================================================
 // 1. 常量与基础业务配置
@@ -552,29 +556,6 @@ const INITIAL_TEAM_MEMBERS = [
   { id: 'u_admin', name: 'Peter Liu', role: 'ADMIN', email: 'peter@gangchuangmachine.com', region: '', isActive: true },
 ];
 
-function getTodayStr() {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function getOffsetDateStr(offsetDays) {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function getCurrentDateTimeLocalStr() {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 function getCustomerCreatedDateStr(customer) {
   if (!customer) return '';
   const direct = String(customer.createdAt || '').trim();
@@ -651,20 +632,6 @@ function getTierBadgeStyle(tier) {
     default:
       return 'bg-stone-100 text-stone-600 border-stone-200';
   }
-}
-
-function getFollowupStatus(nextFollowupStr, stage) {
-  if (stage === '已成交') return 'completed';
-  if (!nextFollowupStr) return 'none';
-  const today = getTodayStr();
-  if (nextFollowupStr < today) return 'overdue';
-  if (nextFollowupStr === today) return 'today';
-
-  const dToday = new Date(`${today}T00:00:00`);
-  const dNext = new Date(`${nextFollowupStr}T00:00:00`);
-  const diffDays = Math.round((dNext - dToday) / (1000 * 60 * 60 * 24));
-  if (diffDays >= 1 && diffDays <= 3) return 'upcoming3';
-  return 'future';
 }
 
 const DEMO_CUSTOMER_IDS = new Set(['cust_101', 'cust_102', 'cust_103', 'cust_104']);
@@ -2283,7 +2250,7 @@ export function ForeignTradeCRM() {
     });
 
     visibleCustomers.forEach((c) => {
-      const status = getFollowupStatus(c.nextFollowup, c.stage);
+      const status = getFollowupStatus(c.nextFollowup, c.stage, c.lastContact);
       if (status === 'today') todayCount++;
       if (status === 'overdue') overdueCount++;
       if (status === 'upcoming3') upcoming3Count++;
@@ -2311,12 +2278,12 @@ export function ForeignTradeCRM() {
   const dailyTasks = useMemo(() => {
     return visibleCustomers
       .filter((c) => {
-        const st = getFollowupStatus(c.nextFollowup, c.stage);
+        const st = getFollowupStatus(c.nextFollowup, c.stage, c.lastContact);
         return st === 'today' || st === 'overdue';
       })
       .sort((a, b) => {
-        const stA = getFollowupStatus(a.nextFollowup, a.stage);
-        const stB = getFollowupStatus(b.nextFollowup, b.stage);
+        const stA = getFollowupStatus(a.nextFollowup, a.stage, a.lastContact);
+        const stB = getFollowupStatus(b.nextFollowup, b.stage, b.lastContact);
         if (stA === 'overdue' && stB !== 'overdue') return -1;
         if (stA !== 'overdue' && stB === 'overdue') return 1;
         return (a.nextFollowup || '').localeCompare(b.nextFollowup || '');
@@ -2325,7 +2292,7 @@ export function ForeignTradeCRM() {
 
   const upcoming3Tasks = useMemo(() => {
     return visibleCustomers
-      .filter((c) => getFollowupStatus(c.nextFollowup, c.stage) === 'upcoming3')
+      .filter((c) => getFollowupStatus(c.nextFollowup, c.stage, c.lastContact) === 'upcoming3')
       .sort((a, b) => (a.nextFollowup || '').localeCompare(b.nextFollowup || ''));
   }, [visibleCustomers]);
 
@@ -2347,7 +2314,7 @@ export function ForeignTradeCRM() {
       }
 
       if (filterFollowup !== 'ALL') {
-        const st = getFollowupStatus(c.nextFollowup, c.stage);
+        const st = getFollowupStatus(c.nextFollowup, c.stage, c.lastContact);
         if (filterFollowup === 'TODAY_OR_OVERDUE' && st !== 'today' && st !== 'overdue') return false;
         if (filterFollowup === 'overdue' && st !== 'overdue') return false;
         if (filterFollowup === 'today' && st !== 'today') return false;
@@ -2764,10 +2731,13 @@ export function ForeignTradeCRM() {
         : item
     );
     const sortedFollowups = sortFollowupsDesc(nextList);
+    const isLatestEntry = sortedFollowups[0]?.id === entryId;
     applyCustomerUpdate(
       {
         ...existing,
         lastContact: sortedFollowups[0]?.date?.slice(0, 10) || existing.lastContact,
+        nextFollowup:
+          isLatestEntry && nextDate ? nextDate : existing.nextFollowup,
         followups: sortedFollowups,
       },
       '已更新跟进记录'
@@ -4160,7 +4130,7 @@ function DashboardView({
           ) : (
             <div className="space-y-2">
               {dailyTasks.map((c) => {
-                const isOverdue = getFollowupStatus(c.nextFollowup, c.stage) === 'overdue';
+                const isOverdue = getFollowupStatus(c.nextFollowup, c.stage, c.lastContact) === 'overdue';
                 const overdueDays = isOverdue
                   ? Math.max(
                       1,
@@ -4435,7 +4405,7 @@ function CustomersView({
             </thead>
             <tbody className="divide-y divide-stone-100">
               {customers.map((c) => {
-                const fStatus = getFollowupStatus(c.nextFollowup, c.stage);
+                const fStatus = getFollowupStatus(c.nextFollowup, c.stage, c.lastContact);
                 return (
                   <tr key={c.id} className="hover:bg-[#d9eaf0] transition-colors">
                     <td className="py-2.5 px-2 font-mono font-semibold text-stone-700 whitespace-nowrap">
@@ -5588,7 +5558,7 @@ function CustomerDetailDrawer({
   const [method, setMethod] = useState(followupMethods?.[0] || FOLLOWUP_METHODS[0]);
   const [stageAfter, setStageAfter] = useState(customer?.stage || STAGES[0].id);
   const [summary, setSummary] = useState('');
-  const [nextDate, setNextDate] = useState(customer?.nextFollowup || getOffsetDateStr(2));
+  const [nextDate, setNextDate] = useState(defaultNextFollowupDate(customer?.nextFollowup));
   const [isAddingMethod, setIsAddingMethod] = useState(false);
   const [customMethodInput, setCustomMethodInput] = useState('');
   const [followupSortOrder, setFollowupSortOrder] = useState('desc');
@@ -5632,7 +5602,7 @@ function CustomerDetailDrawer({
 
   useEffect(() => {
     setStageAfter(customer?.stage || STAGES[0].id);
-    setNextDate(customer?.nextFollowup || getOffsetDateStr(2));
+    setNextDate(defaultNextFollowupDate(customer?.nextFollowup));
   }, [customer]);
 
   const handleSubmit = (e) => {
