@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   MetaSyncGuard,
   mergeCustomers,
+  pruneOutboxAgainstCloud,
   fetchAllPages,
   chunkArray,
   dedupeImportedCustomers,
@@ -129,7 +130,7 @@ test("merge: local dirty customer is not wiped by cloud snapshot", () => {
   assert.ok(merged.some((c) => c.id === "c2"));
 });
 
-test("merge: newer updatedAt wins, soft-delete is not resurrected by stale local", () => {
+test("merge: cloud wins over non-dirty local cache on refresh", () => {
   const local = [
     { id: "c1", isDeleted: false, updatedAt: "2026-12-13T00:00:00Z" },
   ];
@@ -147,7 +148,8 @@ test("merge: newer updatedAt wins, soft-delete is not resurrected by stale local
     { id: "c1", companyName: "Edited", updatedAt: "2026-12-15T00:00:00Z" },
   ];
   const merged2 = mergeCustomers(localNewer, cloud, new Set());
-  assert.equal(merged2[0].companyName, "Edited");
+  assert.equal(merged2[0].companyName, undefined);
+  assert.equal(merged2[0].isDeleted, true);
 });
 
 test("merge: local-only non-dirty record is dropped (cloud truth)", () => {
@@ -444,4 +446,36 @@ test("daily follow-up board: dedupes customers, counts records, week and month",
   assert.equal(empty.customerCount, 0);
   assert.equal(empty.recordCount, 0);
   assert.equal(empty.week.recordCount, 5, "week total still covers the week");
+});
+
+test("merge: stale dirty local (old code) does not display over newer cloud", () => {
+  const local = [{ id: "c1", customerCode: "SA-0059", version: 3 }];
+  const cloud = [{ id: "c1", version: 5, payload: { id: "c1", customerCode: "SA-0056", version: 5 } }];
+  const merged = mergeCustomers(local, cloud, new Set(["c1"]));
+  assert.equal(merged[0].customerCode, "SA-0056");
+});
+
+test("merge: genuine pending edit based on current cloud version still wins", () => {
+  const local = [{ id: "c1", customerCode: "SA-0038", companyName: "Edited", version: 5 }];
+  const cloud = [{ id: "c1", version: 5, payload: { id: "c1", customerCode: "SA-0038", version: 5 } }];
+  const merged = mergeCustomers(local, cloud, new Set(["c1"]));
+  assert.equal(merged[0].companyName, "Edited");
+});
+
+test("prune: outbox entries superseded by cloud are dropped, current-base kept", () => {
+  const outbox = {
+    stale: { customer: { id: "stale", customerCode: "SA-0059", version: 3 }, queuedAt: "2026-12-21T00:00:00Z" },
+    fresh: { customer: { id: "fresh", companyName: "New edit", version: 5 }, queuedAt: "2026-12-21T01:00:00Z" },
+    synced: { customer: { id: "synced", companyName: "Same", version: 2 }, queuedAt: "2026-12-21T00:00:00Z" },
+    brandNew: { customer: { id: "brandNew", companyName: "Offline new" }, queuedAt: "2026-12-21T01:00:00Z" },
+  };
+  const cloud = [
+    { id: "stale", version: 6, payload: { id: "stale", customerCode: "SA-0056", version: 6 } },
+    { id: "fresh", version: 5, payload: { id: "fresh", companyName: "Old", version: 5 } },
+    { id: "synced", version: 4, payload: { id: "synced", companyName: "Same", version: 4 } },
+  ];
+  const { outbox: kept, droppedStale, droppedSynced } = pruneOutboxAgainstCloud(outbox, cloud);
+  assert.deepEqual(droppedStale, ["stale"]);
+  assert.deepEqual(droppedSynced, ["synced"]);
+  assert.deepEqual(Object.keys(kept).sort(), ["brandNew", "fresh"]);
 });

@@ -62,12 +62,11 @@ function toTime(value) {
 }
 
 /**
- * Merge local customers with cloud rows without wiping unsynced local work.
- * - Records in dirtyIds (created/edited locally, not yet confirmed in cloud)
- * always win over the cloud snapshot and survive even if absent in cloud.
- * - Otherwise the record with the newer updatedAt wins, so a stale page
- * cannot resurrect a soft-deleted customer or roll back a newer edit
- * just by syncing.
+ * Merge local customers with cloud rows, cloud authoritative.
+ * - A dirty record wins only while based on the current cloud version;
+ * if cloud version has moved past it, the stale local copy is dropped
+ * from display in favour of cloud.
+ * - Non-dirty local cache never wins over cloud on load/refresh.
  * - Local-only records that are not dirty are dropped (cloud is truth for
  * records this browser has no pending write for).
  */
@@ -95,13 +94,15 @@ export function mergeCustomers(localList, cloudRows, dirtyIds = new Set(), tombs
     const localItem = localMap.get(item.id);
     const localVersion = Number(localItem?.version) || 0;
     const cloudVersion = Number(cloudItem.version) || 0;
+    // Cloud is authoritative on load/refresh. A pending local edit only
+    // wins while it is based on the current cloud version; once cloud has
+    // moved past that base version the local copy is stale and must not
+    // be displayed (or uploaded) over the cloud record.
     if (
       localItem &&
       !tombstones.has(item.id) &&
-      (dirty.has(item.id) ||
-        localVersion > cloudVersion ||
-        (localVersion === cloudVersion &&
-          toTime(localItem.updatedAt) > toTime(cloudItem.updatedAt)))
+      dirty.has(item.id) &&
+      localVersion >= cloudVersion
     ) {
       result.push(localItem);
     } else {
@@ -116,6 +117,41 @@ export function mergeCustomers(localList, cloudRows, dirtyIds = new Set(), tombs
   });
 
   return result;
+}
+
+/**
+ * Drop outbox entries the cloud has already superseded: cloud version past
+ * the entry's base version, or (no versions) cloud updated after the entry
+ * was queued with different content. Identical payload = already synced.
+ * Genuine pending edits based on the current cloud version are kept.
+ */
+export function pruneOutboxAgainstCloud(outbox, cloudRows) {
+  const cloudMap = new Map();
+  (Array.isArray(cloudRows) ? cloudRows : []).forEach((row) => {
+    const item = row && row.payload ? row.payload : row;
+    if (item && item.id) cloudMap.set(item.id, { item, row });
+  });
+  const kept = {};
+  const droppedStale = [];
+  const droppedSynced = [];
+  Object.entries(outbox && typeof outbox === 'object' ? outbox : {}).forEach(([id, entry]) => {
+    const customer = entry?.customer;
+    const cloud = cloudMap.get(id);
+    if (!customer || !cloud) { kept[id] = entry; return; }
+    const cloudVersion = Number(cloud.row?.version ?? cloud.item.version) || 0;
+    const baseVersion = Number(customer.version) || 0;
+    const sameContent = serializeMeta({ ...customer, version: undefined, updatedAt: undefined }) ===
+      serializeMeta({ ...cloud.item, version: undefined, updatedAt: undefined });
+    if (sameContent) { droppedSynced.push(id); return; }
+    if (cloudVersion > baseVersion) { droppedStale.push(id); return; }
+    if (cloudVersion === 0 && baseVersion === 0) {
+      const cloudTime = toTime(cloud.row?.updated_at || cloud.item.updatedAt);
+      const queuedTime = toTime(entry.queuedAt || customer.updatedAt);
+      if (cloudTime > queuedTime) { droppedStale.push(id); return; }
+    }
+    kept[id] = entry;
+  });
+  return { outbox: kept, droppedStale, droppedSynced };
 }
 
 /** Fetch every page until a short page comes back (PostgREST caps rows per request). */

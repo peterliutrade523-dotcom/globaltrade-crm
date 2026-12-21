@@ -29,6 +29,7 @@ import {
   MetaSyncGuard,
   serializeMeta,
   mergeCustomers,
+  pruneOutboxAgainstCloud,
   fetchAllPages,
   chunkArray,
   dedupeImportedCustomers,
@@ -1240,6 +1241,19 @@ export function ForeignTradeCRM() {
     }
   };
 
+  // Discard queued edits the cloud has already superseded, so stale local
+  // copies neither display over nor overwrite newer cloud records.
+  const pruneStaleOutbox = (cloudRows) => {
+    const { outbox, droppedStale, droppedSynced } = pruneOutboxAgainstCloud(outboxRef.current, cloudRows);
+    if (droppedStale.length === 0 && droppedSynced.length === 0) return 0;
+    outboxRef.current = outbox;
+    persistOutbox();
+    if (droppedStale.length > 0) {
+      showToast(`有 ${droppedStale.length} 条本机旧编辑已被云端更新版本取代，已丢弃并刷新为云端最新版`, 'warning');
+    }
+    return droppedStale.length;
+  };
+
   // Every customer write goes through the persistent outbox first, stamped
   // with a fresh updatedAt. Entries leave the outbox only after the cloud
   // confirms, so a failed/offline write is retried instead of being wiped
@@ -1284,8 +1298,16 @@ export function ForeignTradeCRM() {
         }
       };
       if (!schemaRef.current.customerVersion) {
-        // Legacy schema (migration SQL not applied yet): batch upsert as phase 0.
-        for (const chunk of chunkArray(entries, 100)) {
+        // Legacy schema: batch upsert only brand-new records. Versioned
+        // records must never be blindly upserted -- a failed schema probe
+        // would otherwise let stale local copies overwrite the cloud.
+        const versioned = entries.filter((e) => Number(e.customer.version) >= 1);
+        failed += versioned.length;
+        versioned.forEach((entry) => {
+          const cur = outboxRef.current[entry.customer.id];
+          if (cur) cur.attempts = (cur.attempts || 0) + 1;
+        });
+        for (const chunk of chunkArray(entries.filter((e) => !(Number(e.customer.version) >= 1)), 100)) {
           try {
             await supabaseRestRequest('customers', {
               method: 'POST', params: 'on_conflict=id',
@@ -1334,6 +1356,9 @@ export function ForeignTradeCRM() {
                   params: `select=id,version,updated_at&id=eq.${encodeURIComponent(customer.id)}`,
                 }).catch(() => null);
                 if (!Array.isArray(existing) || existing.length === 0) throw insertErr;
+                if (Number(existing[0].version) > (Number(customer.version) || 0)) {
+                  conflicts += 1; dropEntry(entry); persistOutbox(); continue;
+                }
                 rows = await supabaseRestRequest('customers', {
                   method: 'PATCH',
                   params: `id=eq.${encodeURIComponent(customer.id)}&version=eq.${Number(existing[0].version)}`,
@@ -1718,7 +1743,6 @@ export function ForeignTradeCRM() {
         cloudSyncInFlightRef.current = true;
         try {
           await probeSchema();
-          await flushOutbox();
           const [cloudCustomers, cloudMeta] = await Promise.all([
             fetchAllCloudCustomers(),
             supabaseRestRequest('crm_meta', {
@@ -1737,6 +1761,7 @@ export function ForeignTradeCRM() {
             if (row?.meta_key) { metaMap[row.meta_key] = row.payload; metaVersions[row.meta_key] = row.version; }
           });
 
+          pruneStaleOutbox(cloudCustomers);
           const cloudCustomerList = mergeCustomersWithCloud(localCustomers, cloudCustomers);
           if (cloudCustomerList.length > 0) {
             setCustomers(cloudCustomerList);
@@ -1830,9 +1855,8 @@ export function ForeignTradeCRM() {
     cloudSyncInFlightRef.current = true;
     try {
       setCloudSyncStatus('SYNCING');
-      // Push pending local writes first so the pull below already contains
-      // them; anything that still fails stays dirty and is merge-protected.
-      await flushOutbox();
+      // Pull cloud first and prune superseded queued edits; flushing stale
+      // entries first is what let old local copies fight the cloud.
       if (!schemaRef.current.profiles || !schemaRef.current.customerVersion) await probeSchema();
       const [cloudCustomers, cloudMeta] = await Promise.all([
         fetchAllCloudCustomers(),
@@ -1846,6 +1870,7 @@ export function ForeignTradeCRM() {
       await fetchProfiles().catch(() => {});
       await fetchTransferRequests().catch(() => {});
 
+      pruneStaleOutbox(cloudCustomers);
       const cloudCustomerList = mergeCustomersWithCloud(customersRef.current, cloudCustomers);
       if (cloudCustomerList.length === 0 && customersRef.current.length > 0) {
         throw new Error('Supabase 客户表返回空数据，但本地存在客户；为防止误清空，已暂停同步。');
