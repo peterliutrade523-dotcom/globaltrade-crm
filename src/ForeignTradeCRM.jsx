@@ -33,6 +33,7 @@ import {
   fetchAllPages,
   chunkArray,
   dedupeImportedCustomers,
+  findDuplicateMatches,
   mergeCustomerRecords,
   buildAutoBackupSnapshot,
   shouldWriteAutoBackup,
@@ -5078,40 +5079,10 @@ function CustomerFormModal({
   );
   const liveTier = formState.manualSuperTier ? 'S+' : calculateTierFromScore(liveScore);
 
-  const duplicateMatches = useMemo(() => {
-    const comp = formState.companyName.trim().toLowerCase();
-    const phoneDigits = formState.phone.replace(/\D/g, '');
-    const email = formState.email.trim().toLowerCase();
-    if (!comp && phoneDigits.length < 6 && !email) return [];
-
-    const matches = [];
-    (existingCustomers || []).forEach((c) => {
-      if (isEditing && c.id === customer?.id) return;
-      const reasons = [];
-      if (comp && String(c.companyName || '').trim().toLowerCase() === comp) {
-        reasons.push('公司名称');
-      }
-      if (phoneDigits.length >= 6) {
-        const cDigits = String(c.phone || '').replace(/\D/g, '');
-        if (cDigits && (cDigits === phoneDigits || (cDigits.length >= 6 && (cDigits.endsWith(phoneDigits) || phoneDigits.endsWith(cDigits))))) {
-          reasons.push('电话/WhatsApp');
-        }
-      }
-      if (email && String(c.email || '').trim().toLowerCase() === email) {
-        reasons.push('邮箱');
-      }
-      if (reasons.length > 0) {
-        matches.push({
-          id: c.id,
-          customerCode: c.customerCode,
-          companyName: c.companyName,
-          ownerName: c.ownerName,
-          reasons,
-        });
-      }
-    });
-    return matches;
-  }, [existingCustomers, isEditing, customer, formState.companyName, formState.phone, formState.email]);
+  const duplicateMatches = useMemo(
+    () => findDuplicateMatches(formState, existingCustomers, isEditing ? customer?.id : null),
+    [existingCustomers, isEditing, customer, formState.companyName, formState.phone, formState.email]
+  );
 
   const handleSubmit = (e) => {
     e.preventDefault();

@@ -263,6 +263,38 @@ function duplicateReason(candidate, existing) {
   return "";
 }
 
+
+/**
+ * Suspected-duplicate matches for the customer form (company / phone / email).
+ * Recycle-bin (deleted) records never trigger the warning: a merged-away
+ * record sitting in trash must not flag its surviving twin. Active records
+ * still match, and the record being edited is excluded by id.
+ */
+export function findDuplicateMatches(form, existingCustomers, editingId) {
+  const comp = String(form?.companyName || "").trim().toLowerCase();
+  const phoneDigits = String(form?.phone || "").replace(/\D/g, "");
+  const email = String(form?.email || "").trim().toLowerCase();
+  if (!comp && phoneDigits.length < 6 && !email) return [];
+  const matches = [];
+  (Array.isArray(existingCustomers) ? existingCustomers : []).forEach((c) => {
+    if (!c || c.isDeleted || c.deletedAt) return;
+    if (editingId && c.id === editingId) return;
+    const reasons = [];
+    if (comp && String(c.companyName || "").trim().toLowerCase() === comp) reasons.push("公司名称");
+    if (phoneDigits.length >= 6) {
+      const cDigits = String(c.phone || "").replace(/\D/g, "");
+      if (cDigits && (cDigits === phoneDigits || (cDigits.length >= 6 && (cDigits.endsWith(phoneDigits) || phoneDigits.endsWith(cDigits))))) {
+        reasons.push("电话/WhatsApp");
+      }
+    }
+    if (email && String(c.email || "").trim().toLowerCase() === email) reasons.push("邮箱");
+    if (reasons.length > 0) {
+      matches.push({ id: c.id, customerCode: c.customerCode, companyName: c.companyName, ownerName: c.ownerName, reasons });
+    }
+  });
+  return matches;
+}
+
 /**
  * Split imported candidates into accepted vs duplicates, checking against
  * existing customers (including recycle-bin records) and within the file.

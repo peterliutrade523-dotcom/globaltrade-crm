@@ -497,3 +497,18 @@ test('auth expiry detection, backoff, pending is not error', async () => {
   assert.equal(syncStatusFor({ failed: true, pending: 4 }), 'ERROR');
   assert.equal(syncStatusFor({ failed: false, pending: 0 }), 'SYNCED');
 });
+
+test('duplicate warning: trash records never trigger, active still do', async () => {
+  const { findDuplicateMatches } = await import('../src/syncUtils.js');
+  const form = { companyName: 'Osos Al Benaa', phone: '+966 56 370 2823', email: 'info@ososalbenaa.com' };
+  const trash = { id: 't1', customerCode: 'SA-0038', companyName: 'Mohammed zafar', phone: '+966563702823', isDeleted: true, deletedAt: '2026-12-21T06:51:00Z' };
+  const self = { id: 's1', customerCode: 'SA-0007', companyName: 'Osos Al Benaa', phone: '+966563702823', email: 'info@ososalbenaa.com' };
+  // Editing SA-0007 with only its trashed twin present: no warning.
+  assert.deepEqual(findDuplicateMatches(form, [self, trash], 's1'), []);
+  // Same phone on an active record still warns.
+  const active = { id: 'a1', customerCode: 'SA-0099', companyName: 'Other Co', phone: '966563702823' };
+  const m = findDuplicateMatches(form, [self, trash, active], 's1');
+  assert.equal(m.length, 1);
+  assert.equal(m[0].customerCode, 'SA-0099');
+  assert.deepEqual(m[0].reasons, ['电话/WhatsApp']);
+});
