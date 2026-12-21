@@ -55,6 +55,7 @@ import {
   getTodayStr, getOffsetDateStr, getCurrentDateTimeLocalStr,
   getFollowupStatus, defaultNextFollowupDate,
 } from './followupUtils.js';
+import { CUSTOMER_LINK_FIELDS, filledCustomerLinks } from './customerLinks.js';
 
 // ============================================================================
 // 1. 常量与基础业务配置
@@ -79,6 +80,11 @@ const DEFAULT_FORM_FIELD_ORDER = [
   'jobTitle',
   'phone',
   'email',
+  'website',
+  'linkedin',
+  'whatsapp',
+  'facebook',
+  'instagram',
   'country',
   'productInterest',
   'estimatedQuantity',
@@ -100,6 +106,11 @@ const BUILTIN_FIELD_DEFAULTS = {
   jobTitle: { label: '职位', placeholder: '例如：Procurement Director' },
   phone: { label: 'WhatsApp / 电话', placeholder: '含国家区号，如 +84903118892' },
   email: { label: '电子邮箱', placeholder: 'name@company.com' },
+  website: { label: '官网', placeholder: 'www.example.com' },
+  linkedin: { label: 'LinkedIn', placeholder: 'linkedin.com/company/... 或个人主页链接' },
+  whatsapp: { label: 'WhatsApp', placeholder: '号码含区号，如 +9665xxxxxxxx，或 wa.me 链接' },
+  facebook: { label: 'Facebook', placeholder: 'facebook.com/...' },
+  instagram: { label: 'Instagram', placeholder: 'instagram.com/...' },
   country: { label: '国家 / 地区', placeholder: '输入或选择国家，如 越南 / 沙特阿拉伯' },
   productInterest: { label: '意向产品', placeholder: '例如：全自动冷弯成型生产线' },
   estimatedQuantity: { label: '预估采购数量', placeholder: '例如：2套整线' },
@@ -2369,7 +2380,7 @@ export function ForeignTradeCRM() {
   };
 
   const handleWhatsAppContact = (customer) => {
-    const cleanPhone = String(customer.phone || '').replace(/[^\d]/g, '');
+    const cleanPhone = String(customer.whatsapp || customer.phone || '').replace(/[^\d]/g, '');
     if (!cleanPhone) {
       showToast('该客户尚未填写有效的 WhatsApp 号码', 'warning');
       return;
@@ -2417,6 +2428,11 @@ export function ForeignTradeCRM() {
         jobTitle: formState.jobTitle,
         phone: formState.phone,
         email: formState.email,
+        website: String(formState.website || '').trim(),
+        linkedin: String(formState.linkedin || '').trim(),
+        whatsapp: String(formState.whatsapp || '').trim(),
+        facebook: String(formState.facebook || '').trim(),
+        instagram: String(formState.instagram || '').trim(),
         country: formState.country,
         estimatedQuantity: formState.estimatedQuantity,
         productInterest: formState.productInterest,
@@ -2461,6 +2477,11 @@ export function ForeignTradeCRM() {
       jobTitle: formState.jobTitle,
       phone: formState.phone,
       email: formState.email,
+      website: String(formState.website || '').trim(),
+      linkedin: String(formState.linkedin || '').trim(),
+      whatsapp: String(formState.whatsapp || '').trim(),
+      facebook: String(formState.facebook || '').trim(),
+      instagram: String(formState.instagram || '').trim(),
       country: resolved.country || formState.country,
       estimatedQuantity: formState.estimatedQuantity,
       productInterest: formState.productInterest,
@@ -2853,6 +2874,11 @@ export function ForeignTradeCRM() {
           jobTitle: String(row['职位'] || row['联系人职位'] || row.jobTitle || '').trim(),
           phone: String(row['WhatsApp / 电话'] || row['电话'] || row.phone || '').trim(),
           email: String(row['邮箱'] || row['电子邮箱'] || row.email || '').trim(),
+          website: String(row['官网'] || row['网站'] || row.website || row.Website || '').trim(),
+          linkedin: String(row.LinkedIn || row.linkedin || row['领英'] || '').trim(),
+          whatsapp: String(row.WhatsApp || row.whatsapp || '').trim(),
+          facebook: String(row.Facebook || row.facebook || '').trim(),
+          instagram: String(row.Instagram || row.instagram || '').trim(),
           country: resolved.country || country,
           productInterest: String(row['意向产品'] || row.productInterest || '').trim(),
           estimatedQuantity: String(row['预估采购数量'] || row.estimatedQuantity || '').trim(),
@@ -4547,6 +4573,11 @@ function ExcelCenterView({ customers = [], currentProfile, xlsxReady, onImportRo
       '评级',
       '下次跟进日期',
       '归属业务员',
+      'Website',
+      'LinkedIn',
+      'WhatsApp',
+      'Facebook',
+      'Instagram',
     ];
     const rows = (customers || []).map((c) => [
       c.customerCode || '',
@@ -4564,6 +4595,11 @@ function ExcelCenterView({ customers = [], currentProfile, xlsxReady, onImportRo
       c.tier || '',
       c.nextFollowup || '',
       c.ownerName || '',
+      c.website || '',
+      c.linkedin || '',
+      c.whatsapp || '',
+      c.facebook || '',
+      c.instagram || '',
     ]);
 
     if (xlsxReady && window.XLSX) {
@@ -4807,6 +4843,11 @@ function CustomerFormModal({
         jobTitle: customer.jobTitle || '',
         phone: customer.phone || '',
         email: customer.email || '',
+        website: customer.website || '',
+        linkedin: customer.linkedin || '',
+        whatsapp: customer.whatsapp || '',
+        facebook: customer.facebook || '',
+        instagram: customer.instagram || '',
         country: customer.country || '',
         productInterest: customer.productInterest || '',
         estimatedQuantity: customer.estimatedQuantity || '',
@@ -4830,6 +4871,11 @@ function CustomerFormModal({
       jobTitle: '',
       phone: '',
       email: '',
+      website: '',
+      linkedin: '',
+      whatsapp: '',
+      facebook: '',
+      instagram: '',
       country: '',
       productInterest: '',
       estimatedQuantity: '',
@@ -4909,6 +4955,12 @@ function CustomerFormModal({
     const base = [...(customFieldsConfig?.fieldOrder || DEFAULT_FORM_FIELD_ORDER)].filter(
       (id) => id !== 'nextFollowup'
     );
+    const linkIds = CUSTOMER_LINK_FIELDS.map((f) => f.id);
+    const withoutLinks = base.filter((id) => !linkIds.includes(id));
+    const emailIdx = withoutLinks.indexOf('email');
+    withoutLinks.splice(emailIdx >= 0 ? emailIdx + 1 : withoutLinks.length, 0, ...linkIds);
+    base.length = 0;
+    base.push(...withoutLinks);
     if (!base.includes('createdAt')) {
       const idx = base.indexOf('nextFollowup');
       if (idx >= 0) base.splice(idx, 0, 'createdAt'); else base.push('createdAt');
@@ -5155,6 +5207,25 @@ function CustomerFormModal({
               type="date"
               value={formState.nextFollowup}
               onChange={(e) => setFormState((prev) => ({ ...prev, nextFollowup: e.target.value }))}
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
+            />
+          </div>
+        );
+      }
+      case 'website':
+      case 'linkedin':
+      case 'whatsapp':
+      case 'facebook':
+      case 'instagram': {
+        const meta = getFieldMeta(fieldId);
+        return (
+          <div key={fieldId}>
+            <label className="block font-medium text-stone-700 mb-1">{meta.label}</label>
+            <input
+              type="text"
+              value={formState[fieldId] || ''}
+              onChange={(e) => setFormState((prev) => ({ ...prev, [fieldId]: e.target.value }))}
+              placeholder={meta.placeholder}
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white"
             />
           </div>
@@ -5709,6 +5780,19 @@ function CustomerDetailDrawer({
               <span className="text-stone-400">邮箱：</span>
               <span className="text-stone-800">{customer.email || '-'}</span>
             </div>
+            {filledCustomerLinks(customer).map((link) => (
+              <div key={link.id} className="min-w-0">
+                <span className="text-stone-400">{link.label}：</span>
+                <a
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#146b7d] hover:underline break-all"
+                >
+                  {link.value}
+                </a>
+              </div>
+            ))}
             <div>
               <span className="text-stone-400">意向产品：</span>
               <span className="text-stone-800">{customer.productInterest || '-'}</span>
