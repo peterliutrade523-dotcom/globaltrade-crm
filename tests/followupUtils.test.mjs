@@ -40,3 +40,34 @@ test('first contact defaults to two weeks out', () => {
   assert.equal(defaultNextFollowupDate('', today, true), '2027-01-03');
   assert.equal(defaultNextFollowupDate('2026-12-27', today, true), '2027-01-03');
 });
+
+import { applyNextFollowupDate, snoozeNextFollowupDate } from '../src/followupUtils.js';
+
+test('no-record lead: date stored directly, no record invented', () => {
+  const c = { id: 'a', nextFollowup: '2026-12-21', followups: [] };
+  const out = applyNextFollowupDate(c, '2027-01-11');
+  assert.equal(out.nextFollowup, '2027-01-11');
+  assert.equal(out.followups.length, 0);
+});
+
+test('with records: latest record nextDate synced, older untouched', () => {
+  const c = {
+    id: 'b',
+    nextFollowup: '2026-12-21',
+    followups: [
+      { id: 'f1', date: '2026-12-10 09:00', nextDate: '2026-12-17' },
+      { id: 'f2', date: '2026-12-16 14:00', nextDate: '2026-12-21' },
+    ],
+  };
+  const out = applyNextFollowupDate(c, '2027-01-11');
+  assert.equal(out.nextFollowup, '2027-01-11');
+  assert.equal(out.followups.find((f) => f.id === 'f2').nextDate, '2027-01-11');
+  assert.equal(out.followups.find((f) => f.id === 'f1').nextDate, '2026-12-17');
+});
+
+test('snooze 3 weeks lands 2027-01-11 from 2026-12-21', () => {
+  assert.equal(snoozeNextFollowupDate('2026-12-21', 21, '2026-12-21'), '2027-01-11');
+  // overdue date snoozes from today, not from the missed date
+  assert.equal(snoozeNextFollowupDate('2026-12-20', 21, '2026-12-21'), '2027-01-11');
+  assert.equal(snoozeNextFollowupDate('2026-12-21', 1, '2026-12-21'), '2026-12-22');
+});

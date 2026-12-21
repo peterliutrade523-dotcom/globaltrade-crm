@@ -71,3 +71,37 @@ export function defaultNextFollowupDate(existingNextFollowup, todayStr = getToda
   d.setUTCDate(d.getUTCDate() + (isFirstContact ? 14 : 2));
   return d.toISOString().slice(0, 10);
 }
+
+// Set the customer's next follow-up date directly, without inventing a
+// follow-up record. Customers with records keep the invariant that the
+// latest record's nextDate matches nextFollowup, so sync that entry;
+// customers with no records (new leads in the pool) just store the date.
+export function applyNextFollowupDate(customer, dateStr) {
+  const nextFollowup = String(dateStr || '').trim();
+  const followups = Array.isArray(customer?.followups) ? customer.followups : [];
+  if (followups.length === 0) {
+    return { ...customer, nextFollowup, followups };
+  }
+  let latestIdx = 0;
+  followups.forEach((item, idx) => {
+    if (String(item?.date || '') > String(followups[latestIdx]?.date || '')) latestIdx = idx;
+  });
+  return {
+    ...customer,
+    nextFollowup,
+    followups: followups.map((item, idx) =>
+      idx === latestIdx ? { ...item, nextDate: nextFollowup } : item
+    ),
+  };
+}
+
+// Snooze target date: push out from the scheduled date when it is still
+// today/future, otherwise from today (an overdue date snoozed by 3 weeks
+// lands 3 weeks from today, not 3 weeks after the missed date).
+export function snoozeNextFollowupDate(existingNextFollowup, days, todayStr = getTodayStr()) {
+  const base =
+    existingNextFollowup && existingNextFollowup >= todayStr ? existingNextFollowup : todayStr;
+  const d = new Date(`${base}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}

@@ -54,6 +54,7 @@ import {
 import {
   getTodayStr, getOffsetDateStr, getCurrentDateTimeLocalStr,
   getFollowupStatus, defaultNextFollowupDate,
+  applyNextFollowupDate, snoozeNextFollowupDate,
 } from './followupUtils.js';
 import { CUSTOMER_LINK_FIELDS, filledCustomerLinks } from './customerLinks.js';
 
@@ -91,6 +92,7 @@ const DEFAULT_FORM_FIELD_ORDER = [
   'source',
   'stage',
   'createdAt',
+  'nextFollowup',
 ];
 
 const DEFAULT_CUSTOM_FIELDS_CONFIG = {
@@ -2396,20 +2398,24 @@ export function ForeignTradeCRM() {
   const handleSnoozeFollowup = (customerId, days = 1) => {
     const existing = customersRef.current.find((c) => c.id === customerId);
     if (!existing) return;
-    const baseDate =
-      existing.nextFollowup && existing.nextFollowup >= getTodayStr()
-        ? existing.nextFollowup
-        : getTodayStr();
-    const d = new Date(`${baseDate}T00:00:00`);
-    d.setDate(d.getDate() + days);
-    const nextStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-      d.getDate()
-    ).padStart(2, '0')}`;
-    const updated = { ...existing, nextFollowup: nextStr };
+    const nextStr = snoozeNextFollowupDate(existing.nextFollowup, days);
+    const updated = applyNextFollowupDate(existing, nextStr);
     setCustomers((prev) => prev.map((c) => (c.id === customerId ? updated : c)));
     reportCustomerWrite(
       upsertCustomerToCloud(updated),
-      `已将下次跟进日期延后 ${days} 天`
+      `已将下次跟进日期延后 ${days} 天至 ${nextStr}`
+    );
+  };
+
+  const handleSetNextFollowup = (customerId, dateStr) => {
+    const existing = customersRef.current.find((c) => c.id === customerId);
+    if (!existing) return;
+    const updated = applyNextFollowupDate(existing, dateStr);
+    setCustomers((prev) => prev.map((c) => (c.id === customerId ? updated : c)));
+    if (selectedCustomerDrawer?.id === customerId) setSelectedCustomerDrawer(updated);
+    reportCustomerWrite(
+      upsertCustomerToCloud(updated),
+      dateStr ? `下次跟进已改为 ${dateStr}` : '下次跟进日期已清空'
     );
   };
 
@@ -2420,7 +2426,7 @@ export function ForeignTradeCRM() {
     if (editingCustomer) {
       const existing =
         customersRef.current.find((c) => c.id === editingCustomer.id) || editingCustomer;
-      const updated = {
+      const updated = applyNextFollowupDate({
         ...existing,
         customerCode: String(formState.customerCode || '').trim() || existing.customerCode,
         companyName: formState.companyName,
@@ -2439,14 +2445,13 @@ export function ForeignTradeCRM() {
         source: formState.source,
         stage: formState.stage,
         createdAt: formState.createdAt || existing.createdAt || getTodayStr(),
-        nextFollowup: existing.nextFollowup || '',
         notes: formState.notes,
         customValues: formState.customValues || {},
         scoringSelections: formState.scoringSelections,
         manualSuperTier: Boolean(formState.manualSuperTier),
         score,
         tier,
-      };
+      }, String(formState.nextFollowup || '').trim());
       setCustomers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       if (formState.customerCode && formState.customerCode.trim()) {
         setUsedCodesHistory((prev) =>
@@ -2495,7 +2500,7 @@ export function ForeignTradeCRM() {
       ownerName: currentProfile.name,
       createdAt: formState.createdAt || getTodayStr(),
       lastContact: '',
-      nextFollowup: '',
+      nextFollowup: String(formState.nextFollowup || '').trim(),
       notes: formState.notes,
       customValues: formState.customValues || {},
       followups: [],
@@ -3597,6 +3602,7 @@ export function ForeignTradeCRM() {
           onAddFollowup={handleAddFollowup}
           onUpdateFollowup={handleUpdateFollowup}
           onDeleteFollowup={handleDeleteFollowup}
+          onSetNextFollowup={handleSetNextFollowup}
           supabaseClient={supabaseClient}
           currentProfile={currentProfile}
           isAdmin={isAdmin}
@@ -4222,6 +4228,13 @@ function DashboardView({
                         className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white text-stone-700 border border-stone-200 hover:bg-stone-100"
                       >
                         延后1天
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSnooze(c.id, 21)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white text-stone-700 border border-stone-200 hover:bg-stone-100"
+                      >
+                        延后3周
                       </button>
                       <button
                         type="button"
@@ -4952,18 +4965,16 @@ function CustomerFormModal({
   };
 
   const orderedFieldIds = (() => {
-    const base = [...(customFieldsConfig?.fieldOrder || DEFAULT_FORM_FIELD_ORDER)].filter(
-      (id) => id !== 'nextFollowup'
-    );
+    const base = [...(customFieldsConfig?.fieldOrder || DEFAULT_FORM_FIELD_ORDER)];
     const linkIds = CUSTOMER_LINK_FIELDS.map((f) => f.id);
     const withoutLinks = base.filter((id) => !linkIds.includes(id));
     const emailIdx = withoutLinks.indexOf('email');
     withoutLinks.splice(emailIdx >= 0 ? emailIdx + 1 : withoutLinks.length, 0, ...linkIds);
     base.length = 0;
     base.push(...withoutLinks);
-    if (!base.includes('createdAt')) {
-      const idx = base.indexOf('nextFollowup');
-      if (idx >= 0) base.splice(idx, 0, 'createdAt'); else base.push('createdAt');
+    if (!base.includes('createdAt')) base.push('createdAt');
+    if (!base.includes('nextFollowup')) {
+      base.splice(base.indexOf('createdAt') + 1, 0, 'nextFollowup');
     }
     return base;
   })();
@@ -5621,6 +5632,7 @@ function CustomerDetailDrawer({
   onAddFollowup,
   onUpdateFollowup,
   onDeleteFollowup,
+  onSetNextFollowup,
   supabaseClient,
   currentProfile,
   isAdmin,
@@ -5799,10 +5811,18 @@ function CustomerDetailDrawer({
             </div>
             <div>
               <span className="text-stone-400">下次跟进：</span>
-              <span className="font-mono text-stone-800">
-                {customer.nextFollowup ||
-                  ((customer.followups || []).length === 0 ? '待首次接触' : '未定')}
-              </span>
+              <input
+                type="date"
+                aria-label="下次跟进日期"
+                value={customer.nextFollowup || ''}
+                onChange={(e) => onSetNextFollowup?.(customer.id, e.target.value)}
+                className="font-mono text-stone-800 bg-white border border-stone-200 rounded-lg px-1.5 py-0.5"
+              />
+              {!customer.nextFollowup && (
+                <span className="text-stone-500 ml-1.5">
+                  {(customer.followups || []).length === 0 ? '待首次接触' : '未定'}
+                </span>
+              )}
             </div>
             {customer.notes && (
               <div className="sm:col-span-2 pt-2 border-t border-stone-200/70 text-stone-700 leading-relaxed">
