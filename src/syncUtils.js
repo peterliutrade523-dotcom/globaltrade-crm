@@ -746,3 +746,22 @@ export function tempCodeFor(id) {
 export function freedTrashCode(code, id) {
   return `${code}-DEL-${String(id || '').replace(/[^a-zA-Z0-9]/g, '').slice(-6)}`;
 }
+
+/** Auth token expired (PostgREST 401 / PGRST303 JWT expired): refresh + retry once. */
+export function isAuthExpiredError(err) {
+  const msg = String(err?.message || err || '');
+  return msg.includes('PGRST303') || /JWT expired/i.test(msg) ||
+    (msg.includes('(401)') && /jwt|token|expired/i.test(msg));
+}
+
+/** Exponential backoff for sync retries: 15s,30s,60s,120s cap. */
+export function syncBackoffDelay(failures) {
+  const n = Math.max(0, Number(failures) || 0);
+  return Math.min(120000, 15000 * 2 ** n);
+}
+
+/** Pending queue alone is not an error; only a real failure is. */
+export function syncStatusFor({ failed, pending }) {
+  if (failed) return 'ERROR';
+  return pending > 0 ? 'SYNCING' : 'SYNCED';
+}

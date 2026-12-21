@@ -487,3 +487,13 @@ test('unique code error detection and renumber helpers', () => {
   assert.notEqual(tempCodeFor('abc-123'), tempCodeFor('xyz-789'));
   assert.ok(freedTrashCode('SA-0038', 'id-abcdef').startsWith('SA-0038-DEL-'));
 });
+
+test('auth expiry detection, backoff, pending is not error', async () => {
+  const { isAuthExpiredError, syncBackoffDelay, syncStatusFor } = await import('../src/syncUtils.js');
+  assert.equal(isAuthExpiredError(new Error('Supabase 请求失败 (401)：{"code":"PGRST303","message":"JWT expired"}')), true);
+  assert.equal(isAuthExpiredError(new Error('network down')), false);
+  assert.deepEqual([0,1,2,3,9].map(syncBackoffDelay), [15000,30000,60000,120000,120000]);
+  assert.equal(syncStatusFor({ failed: false, pending: 4 }), 'SYNCING');
+  assert.equal(syncStatusFor({ failed: true, pending: 4 }), 'ERROR');
+  assert.equal(syncStatusFor({ failed: false, pending: 0 }), 'SYNCED');
+});

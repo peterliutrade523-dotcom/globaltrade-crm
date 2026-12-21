@@ -50,6 +50,9 @@ import {
   isUniqueCodeError,
   tempCodeFor,
   freedTrashCode,
+  isAuthExpiredError,
+  syncBackoffDelay,
+  syncStatusFor,
 } from './syncUtils.js';
 import {
   ATTACHMENTS_BUCKET, ATTACHMENT_ACCEPT, ATTACHMENTS_SETUP_HINT,
@@ -1009,6 +1012,11 @@ export function ForeignTradeCRM() {
   })());
   const outboxFlushRef = useRef(null);
   const syncErrorToastAtRef = useRef(0);
+  const syncFailuresRef = useRef(0);
+  const conflictedIdsRef = useRef((() => {
+    try { return new Set(JSON.parse(localStorage.getItem('crm_v3_conflicted_ids') || '[]')); }
+    catch { return new Set(); }
+  })());
   const [storageWarning, setStorageWarning] = useState('');
 
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -1161,7 +1169,33 @@ export function ForeignTradeCRM() {
     showToast(message, 'error');
   };
 
-  const supabaseRestRequest = async (path, { method = 'GET', body = null, params = '', prefer = null } = {}) => {
+  const refreshSessionOnce = async () => {
+    if (!supabaseClient) return false;
+    try {
+      const { data, error } = await supabaseClient.auth.refreshSession();
+      if (error || !data?.session) return false;
+      sessionRef.current = data.session;
+      setAuthSession(data.session);
+      return true;
+    } catch { return false; }
+  };
+
+  const supabaseRestRequest = async (path, opts = {}, retried = false) => {
+    // Proactively refresh a token expiring within 60s (background tabs
+    // throttle supabase-js auto-refresh timers, causing JWT expired).
+    const exp = sessionRef.current?.expires_at;
+    if (!retried && exp && exp * 1000 - Date.now() < 60000) await refreshSessionOnce();
+    try {
+      return await supabaseRestRequestInner(path, opts);
+    } catch (err) {
+      if (!retried && isAuthExpiredError(err) && await refreshSessionOnce()) {
+        return supabaseRestRequest(path, opts, true);
+      }
+      throw err;
+    }
+  };
+
+  const supabaseRestRequestInner = async (path, { method = 'GET', body = null, params = '', prefer = null } = {}) => {
     if (!supabaseConfig.enabled) {
       throw new Error('未配置 Supabase 环境变量');
     }
@@ -1301,6 +1335,14 @@ export function ForeignTradeCRM() {
           delete outboxRef.current[entry.customer.id];
         }
       };
+      const dropConflict = (entry) => {
+        // Cloud already superseded this edit: discard for good and never
+        // let local-cache recovery re-enqueue it (the 4-conflict loop).
+        delete outboxRef.current[entry.customer.id];
+        conflictedIdsRef.current.add(entry.customer.id);
+        try { localStorage.setItem('crm_v3_conflicted_ids', JSON.stringify([...conflictedIdsRef.current].slice(-200))); } catch { /* ignore */ }
+        persistOutbox();
+      };
       if (!schemaRef.current.customerVersion) {
         // Legacy schema: batch upsert only brand-new records. Versioned
         // records must never be blindly upserted -- a failed schema probe
@@ -1394,7 +1436,7 @@ export function ForeignTradeCRM() {
                 prefer: 'return=representation',
               });
               if (classifyVersionedWrite(rows) === 'conflict') {
-                conflicts += 1; dropEntry(entry); persistOutbox(); continue;
+                conflicts += 1; dropConflict(entry); continue;
               }
             } else {
               try {
@@ -1411,7 +1453,7 @@ export function ForeignTradeCRM() {
                 }).catch(() => null);
                 if (!Array.isArray(existing) || existing.length === 0) throw insertErr;
                 if (Number(existing[0].version) > (Number(customer.version) || 0)) {
-                  conflicts += 1; dropEntry(entry); persistOutbox(); continue;
+                  conflicts += 1; dropConflict(entry); continue;
                 }
                 rows = await supabaseRestRequest('customers', {
                   method: 'PATCH',
@@ -1420,7 +1462,7 @@ export function ForeignTradeCRM() {
                   prefer: 'return=representation',
                 });
                 if (classifyVersionedWrite(rows) === 'conflict') {
-                  conflicts += 1; dropEntry(entry); persistOutbox(); continue;
+                  conflicts += 1; dropConflict(entry); continue;
                 }
               }
             }
@@ -1440,6 +1482,7 @@ export function ForeignTradeCRM() {
         setTimeout(() => syncFromCloudRef.current?.(false), 300);
       }
       if (failed > 0) {
+        syncFailuresRef.current += 1;
         setCloudSyncStatus('ERROR');
         notifySyncError(`有 ${Object.keys(outboxRef.current).length} 条客户数据未能同步到云端，已保存在本机并将自动重试，请勿清除浏览器数据`);
       } else {
@@ -1480,7 +1523,7 @@ export function ForeignTradeCRM() {
         .filter(Boolean)
     );
     const recoverable = (Array.isArray(localList) ? localList : []).filter(
-      (c) => c && c.id && !cloudIds.has(c.id) && !DEMO_CUSTOMER_IDS.has(c.id) && !outboxRef.current[c.id] && !tombstonesRef.current.has(c.id)
+      (c) => c && c.id && !cloudIds.has(c.id) && !DEMO_CUSTOMER_IDS.has(c.id) && !outboxRef.current[c.id] && !tombstonesRef.current.has(c.id) && !conflictedIdsRef.current.has(c.id)
     );
     if (recoverable.length > 0 && supabaseConfig.enabled) {
       enqueueOutbox(recoverable);
@@ -1882,9 +1925,7 @@ export function ForeignTradeCRM() {
           noteAutoBackupMeta(metaMap, metaVersions, true);
 
           isCloudHydratedRef.current = true;
-          setCloudSyncStatus(
-            Object.keys(outboxRef.current).length > 0 ? 'ERROR' : 'SYNCED'
-          );
+          setCloudSyncStatus(syncStatusFor({ failed: false, pending: Object.keys(outboxRef.current).length }));
         } catch (err) {
           console.warn('初始化同步 Supabase 失败，已保留本地数据并暂停覆盖：', err);
           setCloudSyncStatus('ERROR');
@@ -1987,7 +2028,8 @@ export function ForeignTradeCRM() {
       if (Object.keys(outboxRef.current).length > 0) flushOutbox();
       isCloudHydratedRef.current = true;
       const pending = Object.keys(outboxRef.current).length;
-      setCloudSyncStatus(pending > 0 ? 'ERROR' : 'SYNCED');
+      syncFailuresRef.current = 0;
+      setCloudSyncStatus(syncStatusFor({ failed: false, pending }));
       if (showNotice) {
         if (pending > 0) {
           showToast(`已同步云端数据，仍有 ${pending} 条本机数据待上传（将自动重试）`, 'warning');
@@ -1997,6 +2039,8 @@ export function ForeignTradeCRM() {
       }
     } catch (err) {
       console.warn('自动同步 Supabase 失败，已保留本地客户缓存：', err);
+      syncFailuresRef.current += 1;
+      setLastSyncError(String(err?.message || err));
       setCloudSyncStatus('ERROR');
       if (showNotice) {
         showToast('云端同步失败，已暂停覆盖本地数据', 'error');
@@ -2018,16 +2062,24 @@ export function ForeignTradeCRM() {
     window.addEventListener('focus', handleVisibilityOrFocus);
     window.addEventListener('online', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    const timer = setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-        syncFromCloud(false);
-      }
-    }, 15000);
+    let timer = null;
+    let stopped = false;
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        if (stopped) return;
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+          await syncFromCloud(false);
+        }
+        if (!stopped) schedule();
+      }, syncBackoffDelay(syncFailuresRef.current));
+    };
+    schedule();
     return () => {
+      stopped = true;
       window.removeEventListener('focus', handleVisibilityOrFocus);
       window.removeEventListener('online', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [supabaseConfig.enabled]);
 
