@@ -3801,6 +3801,11 @@ function DashboardView({
     () => summarizeFollowups(visibleCustomers || [], selectedFollowupDate || todayStr),
     [visibleCustomers, selectedFollowupDate, todayStr]
   );
+  const scrollToDailyTasks = () => {
+    document
+      .getElementById('daily-followup-list')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const isFollowupToday = (selectedFollowupDate || todayStr) === todayStr;
   const followupMethodChips = FOLLOWUP_METHOD_CATEGORIES.filter(
     ({ key }) =>
@@ -3832,7 +3837,7 @@ function DashboardView({
       {stats.today + stats.overdue > 0 && (
         <button
           type="button"
-          onClick={() => onNavigateCustomers('TODAY_OR_OVERDUE', 'ALL', 'ALL')}
+          onClick={scrollToDailyTasks}
           className={`w-full text-left rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-2 ${
             stats.overdue > 0
               ? 'bg-rose-50 border-rose-200 hover:bg-rose-100/70'
@@ -3853,7 +3858,7 @@ function DashboardView({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <button
           type="button"
-          onClick={() => onNavigateCustomers('TODAY_OR_OVERDUE', 'ALL', 'ALL')}
+          onClick={scrollToDailyTasks}
           className="text-left bg-white rounded-2xl border border-stone-200/90 p-4 hover:border-stone-300 transition-colors"
         >
           <div className="text-xs text-stone-500">今日及逾期跟进</div>
@@ -4158,7 +4163,7 @@ function DashboardView({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-stone-200/90 p-4 space-y-3">
+        <div id="daily-followup-list" className="lg:col-span-2 bg-white rounded-2xl border border-stone-200/90 p-4 space-y-3 scroll-mt-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-stone-900">今日及逾期跟进清单</h3>
             <span className="text-xs text-stone-400">{dailyTasks.length} 位客户</span>
