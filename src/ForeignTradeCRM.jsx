@@ -23,6 +23,7 @@ import {
   LogOut,
   Paperclip,
   Eye,
+  Mail,
 } from 'lucide-react';
 import {
   MetaSyncGuard,
@@ -2391,6 +2392,15 @@ export function ForeignTradeCRM() {
     window.open(`https://wa.me/${cleanPhone}?text=${text}`, '_blank', 'noopener,noreferrer');
   };
 
+  const handleEmailContact = (customer) => {
+    const email = String(customer.email || '').trim();
+    if (!email) {
+      showToast('该客户尚未填写邮箱', 'warning');
+      return;
+    }
+    window.location.href = `mailto:${email}`;
+  };
+
   const handleSnoozeFollowup = (customerId, days = 1) => {
     const existing = customersRef.current.find((c) => c.id === customerId);
     if (!existing) return;
@@ -3395,6 +3405,7 @@ export function ForeignTradeCRM() {
               onRequestNotif={handleRequestNotificationPermission}
               onOpenCustomer={(c) => setSelectedCustomerDrawer(c)}
               onWhatsApp={handleWhatsAppContact}
+              onEmail={handleEmailContact}
               onSnooze={handleSnoozeFollowup}
               onNavigateCustomers={(followupFilter, stageFilter, tierFilter, createdDateFilter = '') => {
                 setFilterFollowup(followupFilter);
@@ -3433,6 +3444,7 @@ export function ForeignTradeCRM() {
               }}
               onDeleteCustomer={handleDeleteCustomer}
               onWhatsApp={handleWhatsAppContact}
+              onEmail={handleEmailContact}
               onTransfer={(c) => setTransferModalCustomer(c)}
               onMergeCustomer={(c) => setMergeSourceCustomer(c)}
             />
@@ -3594,6 +3606,7 @@ export function ForeignTradeCRM() {
           }}
           onDelete={handleDeleteCustomer}
           onWhatsApp={handleWhatsAppContact}
+          onEmail={handleEmailContact}
           onTransfer={(c) => setTransferModalCustomer(c)}
           onAddFollowup={handleAddFollowup}
           onUpdateFollowup={handleUpdateFollowup}
@@ -3730,6 +3743,7 @@ function DashboardView({
   onRequestNotif,
   onOpenCustomer,
   onWhatsApp,
+  onEmail,
   onSnooze,
   onNavigateCustomers,
 }) {
@@ -4218,6 +4232,16 @@ function DashboardView({
                       >
                         WhatsApp
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => onEmail(c)}
+                        disabled={!String(c.email || '').trim()}
+                        title={String(c.email || '').trim() ? `发邮件给 ${c.email}` : '该客户未填写邮箱'}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-sky-50 flex items-center gap-1"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        Email
+                      </button>
                       <select
                         aria-label="延后跟进"
                         defaultValue=""
@@ -4311,6 +4335,7 @@ function CustomersView({
   onEditCustomer,
   onDeleteCustomer,
   onWhatsApp,
+  onEmail,
   onTransfer,
   onMergeCustomer,
 }) {
@@ -4513,6 +4538,15 @@ function CustomersView({
                           title="发起 WhatsApp"
                         >
                           WA
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onEmail(c)}
+                          disabled={!String(c.email || '').trim()}
+                          className="px-2 py-1 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                          title={String(c.email || '').trim() ? `发邮件给 ${c.email}` : '该客户未填写邮箱'}
+                        >
+                          <Mail className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
@@ -5627,6 +5661,7 @@ function CustomerDetailDrawer({
   onEdit,
   onDelete,
   onWhatsApp,
+  onEmail,
   onTransfer,
   onAddFollowup,
   onUpdateFollowup,
@@ -5743,6 +5778,16 @@ function CustomerDetailDrawer({
               className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 font-medium"
             >
               WhatsApp 联系
+            </button>
+            <button
+              type="button"
+              onClick={() => onEmail(customer)}
+              disabled={!String(customer.email || '').trim()}
+              title={String(customer.email || '').trim() ? `发邮件给 ${customer.email}` : '该客户未填写邮箱'}
+              className="px-3 py-1.5 rounded-xl bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 font-medium flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-sky-50"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>Email 联系</span>
             </button>
             <button
               type="button"
