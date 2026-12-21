@@ -47,6 +47,9 @@ import {
   parseCsvText,
   summarizeFollowups,
   FOLLOWUP_METHOD_CATEGORIES,
+  isUniqueCodeError,
+  tempCodeFor,
+  freedTrashCode,
 } from './syncUtils.js';
 import {
   ATTACHMENTS_BUCKET, ATTACHMENT_ACCEPT, ATTACHMENTS_SETUP_HINT,
@@ -987,6 +990,7 @@ export function ForeignTradeCRM() {
   const [xlsxReady, setXlsxReady] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState('LOCAL_ONLY');
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [lastSyncError, setLastSyncError] = useState('');
   const backupInputRef = useRef(null);
   const isCloudHydratedRef = useRef(false);
   const cloudSyncInFlightRef = useRef(false);
@@ -1320,11 +1324,61 @@ export function ForeignTradeCRM() {
               const cur = outboxRef.current[entry.customer.id];
               if (cur) cur.attempts = (cur.attempts || 0) + 1;
             });
-            console.warn('客户同步失败，已保留待重试：', err);
+            console.warn('客户同步失败，已保留待重试：', err); setLastSyncError(String(err?.message || err));
           }
           persistOutbox();
         }
       } else {
+        // Renumber pre-pass: customer_code has a full-table unique index
+        // (recycle bin included), so shifting codes one by one collides
+        // with the next record / a trashed row still holding the number,
+        // and every write 409s forever. Free trashed holders and move
+        // code-changing records to temp codes first, then write finals.
+        try {
+          const codeRows = await supabaseRestRequest('customers', {
+            method: 'GET',
+            params: 'select=id,customer_code,version,deleted_at:payload->>deletedAt',
+          });
+          if (Array.isArray(codeRows)) {
+            const byId = new Map(codeRows.map((r) => [r.id, r]));
+            const byCode = new Map(codeRows.map((r) => [String(r.customer_code || '').toUpperCase(), r]));
+            const entryIds = new Set(entries.map((e) => e.customer.id));
+            for (const entry of entries) {
+              const target = String(entry.customer.customerCode || '').toUpperCase();
+              const holder = target ? byCode.get(target) : null;
+              if (holder && holder.id !== entry.customer.id && holder.deleted_at && !entryIds.has(holder.id)) {
+                await supabaseRestRequest('customers', {
+                  method: 'PATCH',
+                  params: `id=eq.${encodeURIComponent(holder.id)}&version=eq.${Number(holder.version)}`,
+                  body: { customer_code: freedTrashCode(holder.customer_code, holder.id) },
+                  prefer: 'return=minimal',
+                }).catch((e) => console.warn('释放回收站编号失败：', e));
+              }
+            }
+            for (const entry of entries) {
+              const cloud = byId.get(entry.customer.id);
+              if (!cloud || Number(entry.customer.version) < 1) continue;
+              if (String(cloud.customer_code || '').toUpperCase() ===
+                  String(entry.customer.customerCode || '').toUpperCase()) continue;
+              const tmp = tempCodeFor(entry.customer.id);
+              const rows = await supabaseRestRequest('customers', {
+                method: 'PATCH',
+                params: `id=eq.${encodeURIComponent(entry.customer.id)}&version=eq.${Number(entry.customer.version)}`,
+                body: { customer_code: tmp },
+                prefer: 'return=representation',
+              });
+              if (Array.isArray(rows) && rows[0]) {
+                entry.customer = { ...entry.customer, version: rows[0].version };
+                const cur = outboxRef.current[entry.customer.id];
+                if (cur) cur.customer = { ...cur.customer, version: rows[0].version };
+              }
+            }
+            persistOutbox();
+          }
+        } catch (err) {
+          console.warn('编号顺延预处理失败：', err);
+          setLastSyncError(String(err?.message || err));
+        }
         // Phase 1+2: per-record optimistic-lock writes. A version mismatch
         // never silently overwrites: the entry is dropped, the user is told,
         // and the next sync pulls the cloud version.
@@ -1376,7 +1430,7 @@ export function ForeignTradeCRM() {
             failed += 1;
             const cur = outboxRef.current[customer.id];
             if (cur) cur.attempts = (cur.attempts || 0) + 1;
-            console.warn('客户同步失败，已保留待重试：', err);
+            console.warn('客户同步失败，已保留待重试：', err); setLastSyncError(String(err?.message || err));
           }
           persistOutbox();
         }
@@ -1390,6 +1444,7 @@ export function ForeignTradeCRM() {
         notifySyncError(`有 ${Object.keys(outboxRef.current).length} 条客户数据未能同步到云端，已保存在本机并将自动重试，请勿清除浏览器数据`);
       } else {
         setCloudSyncStatus('SYNCED');
+        setLastSyncError('');
       }
       return { ok: failed === 0 && conflicts === 0, failed, conflicts };
     })();
@@ -3173,7 +3228,7 @@ export function ForeignTradeCRM() {
                   ? 'bg-rose-50 text-rose-700 border-rose-200'
                   : 'bg-stone-100 text-stone-500 border-stone-200'
               }`}
-              title="数据存储与云端同步状态"
+              title={lastSyncError ? `同步错误：${lastSyncError}` : '数据存储与云端同步状态'}
             >
               {cloudSyncStatus === 'SYNCED' || cloudSyncStatus === 'READY'
                 ? 'Supabase 云同步已连接'
@@ -3183,6 +3238,7 @@ export function ForeignTradeCRM() {
                 ? '云端连接异常·本地缓存中'
                 : '本地存储模式'}
               {pendingSyncCount > 0 ? ` · ${pendingSyncCount}条待同步` : ''}
+              {cloudSyncStatus === 'ERROR' && lastSyncError ? ` · ${lastSyncError.slice(0, 60)}` : ''}
             </button>
           </div>
 

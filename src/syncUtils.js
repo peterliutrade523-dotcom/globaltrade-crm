@@ -729,3 +729,20 @@ export function summarizeFollowups(customers, selectedDate) {
     },
   };
 }
+
+/** Unique-index violation on customer_code (Postgres 23505 / PostgREST 409). */
+export function isUniqueCodeError(err) {
+  const msg = String(err?.message || err || '');
+  return msg.includes('23505') || msg.includes('customers_customer_code_unique') ||
+    (msg.includes('(409)') && msg.toLowerCase().includes('duplicate'));
+}
+
+/** Temporary code used in phase 1 of a renumber so shifts never collide. */
+export function tempCodeFor(id) {
+  return `TMP-${String(id || '').replace(/[^a-zA-Z0-9]/g, '').slice(-12)}`;
+}
+
+/** Code a soft-deleted (recycle-bin) row is moved to, freeing its number. */
+export function freedTrashCode(code, id) {
+  return `${code}-DEL-${String(id || '').replace(/[^a-zA-Z0-9]/g, '').slice(-6)}`;
+}

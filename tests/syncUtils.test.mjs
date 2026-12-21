@@ -479,3 +479,11 @@ test("prune: outbox entries superseded by cloud are dropped, current-base kept",
   assert.deepEqual(droppedSynced, ["synced"]);
   assert.deepEqual(Object.keys(kept).sort(), ["brandNew", "fresh"]);
 });
+
+import { isUniqueCodeError, tempCodeFor, freedTrashCode } from '../src/syncUtils.js';
+test('unique code error detection and renumber helpers', () => {
+  assert.equal(isUniqueCodeError(new Error('Supabase 请求失败 (409)：{"code":"23505"}')), true);
+  assert.equal(isUniqueCodeError(new Error('network down')), false);
+  assert.notEqual(tempCodeFor('abc-123'), tempCodeFor('xyz-789'));
+  assert.ok(freedTrashCode('SA-0038', 'id-abcdef').startsWith('SA-0038-DEL-'));
+});
