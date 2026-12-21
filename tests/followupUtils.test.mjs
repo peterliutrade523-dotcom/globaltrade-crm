@@ -71,3 +71,21 @@ test('snooze 3 weeks lands 2027-01-11 from 2026-12-21', () => {
   assert.equal(snoozeNextFollowupDate('2026-12-20', 21, '2026-12-21'), '2027-01-11');
   assert.equal(snoozeNextFollowupDate('2026-12-21', 1, '2026-12-21'), '2026-12-22');
 });
+
+import { normalizeFollowupMethod, mergeFollowupMethods } from '../src/followupUtils.js';
+
+test('followup methods: Email/WhatsApp aliases collapse, no duplicates', () => {
+  assert.equal(normalizeFollowupMethod('Email'), 'Email跟进');
+  assert.equal(normalizeFollowupMethod('邮件'), 'Email跟进');
+  assert.equal(normalizeFollowupMethod('WhatsApp'), 'WhatsApp跟进');
+  assert.deepEqual(
+    mergeFollowupMethods(['Email跟进', 'WhatsApp跟进'], ['Email', 'WhatsApp跟进', '邮件', '微信']),
+    ['Email跟进', 'WhatsApp跟进', '微信']
+  );
+});
+
+test('snooze options land correctly (1/3/7/14/21 days)', () => {
+  assert.equal(snoozeNextFollowupDate('2026-12-21', 3, '2026-12-21'), '2026-12-24');
+  assert.equal(snoozeNextFollowupDate('2026-12-21', 7, '2026-12-21'), '2026-12-28');
+  assert.equal(snoozeNextFollowupDate('2026-12-21', 14, '2026-12-21'), '2027-01-04');
+});

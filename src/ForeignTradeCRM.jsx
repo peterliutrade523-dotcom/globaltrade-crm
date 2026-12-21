@@ -55,6 +55,7 @@ import {
   getTodayStr, getOffsetDateStr, getCurrentDateTimeLocalStr,
   getFollowupStatus, defaultNextFollowupDate,
   applyNextFollowupDate, snoozeNextFollowupDate,
+  normalizeFollowupMethod, mergeFollowupMethods,
 } from './followupUtils.js';
 import { CUSTOMER_LINK_FIELDS, filledCustomerLinks } from './customerLinks.js';
 
@@ -502,8 +503,8 @@ const SOURCES = [
 ];
 
 const FOLLOWUP_METHODS = [
-  'Email',
-  'WhatsApp',
+  'Email跟进',
+  'WhatsApp跟进',
   '微信',
   '电话',
   'LinkedIn消息',
@@ -1713,12 +1714,7 @@ export function ForeignTradeCRM() {
         try {
           const parsedMethods = JSON.parse(rawFollowupMethods);
           if (Array.isArray(parsedMethods) && parsedMethods.length > 0) {
-            const merged = Array.from(
-              new Set([
-                ...FOLLOWUP_METHODS,
-                ...parsedMethods.map((m) => String(m || '').trim()).filter(Boolean),
-              ])
-            );
+            const merged = mergeFollowupMethods(FOLLOWUP_METHODS, parsedMethods);
             setFollowupMethods(merged);
           }
         } catch (err) {
@@ -1806,7 +1802,7 @@ export function ForeignTradeCRM() {
           if (Array.isArray(metaMap.followup_methods) && metaMap.followup_methods.length > 0) {
             applyCloudMeta(
               'followup_methods',
-              Array.from(new Set([...FOLLOWUP_METHODS, ...metaMap.followup_methods])),
+              mergeFollowupMethods(FOLLOWUP_METHODS, metaMap.followup_methods),
               setFollowupMethods, null, metaVersions.followup_methods
             );
           }
@@ -1897,7 +1893,7 @@ export function ForeignTradeCRM() {
       if (Array.isArray(metaMap.followup_methods) && metaMap.followup_methods.length > 0) {
         applyCloudMeta(
           'followup_methods',
-          Array.from(new Set([...FOLLOWUP_METHODS, ...metaMap.followup_methods])),
+          mergeFollowupMethods(FOLLOWUP_METHODS, metaMap.followup_methods),
           setFollowupMethods, null, metaVersions.followup_methods
         );
       }
@@ -2023,7 +2019,7 @@ export function ForeignTradeCRM() {
   }, [followupMethods, loadingData, supabaseConfig.enabled]);
 
   const handleAddFollowupMethod = (newMethodName) => {
-    const cleaned = String(newMethodName || '').trim();
+    const cleaned = normalizeFollowupMethod(newMethodName);
     if (!cleaned) return '';
     setFollowupMethods((prev) => {
       if (prev.some((item) => item.toLowerCase() === cleaned.toLowerCase())) {
@@ -2719,7 +2715,7 @@ export function ForeignTradeCRM() {
     const newEntry = {
       id: newId('f'),
       date: displayDate,
-      method,
+      method: normalizeFollowupMethod(method),
       stageAfter,
       summary: summary.trim(),
       nextDate: nextDate || '',
@@ -2762,7 +2758,7 @@ export function ForeignTradeCRM() {
         ...existing,
         lastContact: sortedFollowups[0]?.date?.slice(0, 10) || existing.lastContact,
         nextFollowup:
-          isLatestEntry && nextDate ? nextDate : existing.nextFollowup,
+          isLatestEntry ? (nextDate || '') : existing.nextFollowup,
         followups: sortedFollowups,
       },
       '已更新跟进记录'
@@ -4222,20 +4218,23 @@ function DashboardView({
                       >
                         WhatsApp
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onSnooze(c.id, 1)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white text-stone-700 border border-stone-200 hover:bg-stone-100"
+                      <select
+                        aria-label="延后跟进"
+                        defaultValue=""
+                        onChange={(e) => {
+                          const days = Number(e.target.value);
+                          e.target.value = '';
+                          if (days) onSnooze(c.id, days);
+                        }}
+                        className="px-2 py-1.5 rounded-lg text-xs font-medium bg-white text-stone-700 border border-stone-200 hover:bg-stone-100 cursor-pointer"
                       >
-                        延后1天
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSnooze(c.id, 21)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white text-stone-700 border border-stone-200 hover:bg-stone-100"
-                      >
-                        延后3周
-                      </button>
+                        <option value="" disabled>延后</option>
+                        <option value="1">延后1天</option>
+                        <option value="3">延后3天</option>
+                        <option value="7">延后1周</option>
+                        <option value="14">延后2周</option>
+                        <option value="21">延后3周</option>
+                      </select>
                       <button
                         type="button"
                         onClick={() => onOpenCustomer(c)}
@@ -5677,7 +5676,7 @@ function CustomerDetailDrawer({
     setDeletingFollowupId(null);
     setEditFollowupDraft({
       followupDateTime: dtVal,
-      method: item.method || followupMethods[0] || FOLLOWUP_METHODS[0],
+      method: normalizeFollowupMethod(item.method) || followupMethods[0] || FOLLOWUP_METHODS[0],
       stageAfter: item.stageAfter || customer?.stage || STAGES[0].id,
       summary: item.summary || '',
       nextDate: item.nextDate || '',
@@ -5926,7 +5925,7 @@ function CustomerDetailDrawer({
               </div>
 
               <div>
-                <label className="block text-stone-500 mb-1">下次跟进日期</label>
+                <label className="block text-stone-500 mb-1">下次跟进日期（可留空）</label>
                 <input
                   type="date"
                   value={nextDate}
@@ -6003,7 +6002,7 @@ function CustomerDetailDrawer({
                           }
                           className="w-full px-2.5 py-1.5 border border-stone-200 rounded-lg bg-white text-xs"
                         >
-                          {Array.from(new Set([...followupMethods, editFollowupDraft.method].filter(Boolean))).map((m) => (
+                          {mergeFollowupMethods(followupMethods, [editFollowupDraft.method]).map((m) => (
                             <option key={m} value={m}>
                               {m}
                             </option>

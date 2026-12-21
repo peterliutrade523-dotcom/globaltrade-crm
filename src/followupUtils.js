@@ -105,3 +105,26 @@ export function snoozeNextFollowupDate(existingNextFollowup, days, todayStr = ge
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
+
+// Canonical follow-up method names. Legacy/custom aliases (Email, 邮件,
+// WhatsApp, ...) collapse to one option so the dropdown never shows both
+// "Email" and "Email跟进".
+export function normalizeFollowupMethod(name) {
+  const raw = String(name || '').trim();
+  const lower = raw.toLowerCase().replace(/\s+/g, '');
+  if (['email', 'email跟进', '邮件', '邮件跟进', '邮箱', '邮箱跟进'].includes(lower)) return 'Email跟进';
+  if (['whatsapp', 'whatsapp跟进', 'wa'].includes(lower)) return 'WhatsApp跟进';
+  return raw;
+}
+
+export function mergeFollowupMethods(...lists) {
+  const seen = new Set();
+  const out = [];
+  lists.flat().forEach((m) => {
+    const name = normalizeFollowupMethod(m);
+    if (!name || seen.has(name.toLowerCase())) return;
+    seen.add(name.toLowerCase());
+    out.push(name);
+  });
+  return out;
+}
