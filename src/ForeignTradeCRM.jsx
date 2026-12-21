@@ -59,6 +59,7 @@ import {
   normalizeFollowupMethod, mergeFollowupMethods,
 } from './followupUtils.js';
 import { CUSTOMER_LINK_FIELDS, filledCustomerLinks } from './customerLinks.js';
+import { allocateNextCode } from './codeUtils.js';
 
 // ============================================================================
 // 1. 常量与基础业务配置
@@ -469,16 +470,6 @@ function getAllAllocatedCodes(customersList = [], usedCodesHistory = []) {
     if (val) set.add(val);
   });
   return set;
-}
-
-function findNextAvailableCode(prefix, startSeq, digits, allocatedSet) {
-  let seq = Math.max(1, Number(startSeq) || 1);
-  let candidate = formatCustomerCode(prefix, seq, digits);
-  while (allocatedSet.has(candidate.toUpperCase())) {
-    seq += 1;
-    candidate = formatCustomerCode(prefix, seq, digits);
-  }
-  return { code: candidate, seq, nextSeqAfterAllocation: seq + 1 };
 }
 
 const STAGES = [
@@ -2470,13 +2461,12 @@ export function ForeignTradeCRM() {
       return;
     }
 
-    const allocatedSet = getAllAllocatedCodes(customers, usedCodesHistory);
+    // 编号按现存该国最大编号+1生成，不用可能过期的计数器/历史台账，避免跳号缺号。
     const resolved = resolveCountryRule(formState.country, codeRules);
-    const allocation = findNextAvailableCode(
+    const allocation = allocateNextCode(
       resolved.code,
-      resolved.nextSeq,
       codeRules.digits,
-      allocatedSet
+      customers.map((c) => c.customerCode).filter(Boolean)
     );
     const finalCustomerCode = String(formState.customerCode || '').trim() || allocation.code;
 
@@ -2520,7 +2510,7 @@ export function ForeignTradeCRM() {
         ...prev,
         countries: (prev.countries || []).map((item) =>
           item.id === resolved.matchedRule.id
-            ? { ...item, nextSeq: Math.max(Number(item.nextSeq) || 1, allocation.nextSeqAfterAllocation) }
+            ? { ...item, nextSeq: allocation.nextSeqAfterAllocation }
             : item
         ),
       }));
@@ -2551,7 +2541,7 @@ export function ForeignTradeCRM() {
       title: '确认删除客户档案',
       description: `确认将客户「${
         customer.companyName || customer.contactName || '未命名客户'
-      }」移入回收站吗？数据不会从云端彻底抹除，可随时在「回收站」一键恢复；原编号（${customer.customerCode || '无'}）保留不回收。`,
+      }」移入回收站吗？数据不会从云端彻底抹除，可随时在「回收站」一键恢复；原编号（${customer.customerCode || '无'}）保留。`,
       confirmText: '移入回收站',
       onConfirm: () => {
         setConfirmDialog(null);
@@ -2635,7 +2625,7 @@ export function ForeignTradeCRM() {
     const label = customer.companyName || customer.contactName || '未命名客户';
     setConfirmDialog({
       title: '彻底删除客户（不可恢复）',
-      description: `确认彻底删除客户「${label}」（编号 ${customer.customerCode || '无'}）吗？该客户将从云端数据库和本机缓存中永久删除，无法恢复。客户编号不会释放复用。`,
+      description: `确认彻底删除客户「${label}」（编号 ${customer.customerCode || '无'}）吗？该客户将从云端数据库和本机缓存中永久删除，无法恢复。删除后编号顺延补齐。`,
       confirmText: '彻底删除',
       onConfirm: async () => {
         setConfirmDialog(null);
@@ -2669,7 +2659,7 @@ export function ForeignTradeCRM() {
     const targetLabel = `${target.companyName || target.contactName || '未命名客户'}（${target.customerCode || '无编号'}）`;
     setConfirmDialog({
       title: '确认合并重复客户（不可恢复）',
-      description: `将「${sourceLabel}」合并到「${targetLabel}」：保留目标记录，源记录的联系人/电话/邮箱等非空字段补入目标（目标已有值优先），备注拼接、跟进记录合并，然后源记录彻底删除、编号不复用。确认合并吗？`,
+      description: `将「${sourceLabel}」合并到「${targetLabel}」：保留目标记录，源记录的联系人/电话/邮箱等非空字段补入目标（目标已有值优先），备注拼接、跟进记录合并，然后源记录彻底删除、编号顺延补齐。确认合并吗？`,
       confirmText: '确认合并',
       onConfirm: async () => {
         setConfirmDialog(null);
@@ -2926,27 +2916,19 @@ export function ForeignTradeCRM() {
     // burn customer codes.
     const { accepted, duplicates } = dedupeImportedCustomers(candidates, customersRef.current);
 
-    const allocatedSet = getAllAllocatedCodes(customersRef.current, usedCodesHistory);
+    // 只看现存客户编号（不含历史台账），按最大编号+1连续分配，不跳号。
+    const allocatedSet = getAllAllocatedCodes(customersRef.current, []);
     const seqTracker = {};
-    (codeRules.countries || []).forEach((item) => {
-      seqTracker[item.id] = Math.max(1, Number(item.nextSeq) || 1);
-    });
-    const fallbackSeqByCode = {};
     const newlyAllocatedCodes = [];
 
     const imported = accepted.map((candidate) => {
       const { _resolvedRule: resolved, ...customer } = candidate;
       let assignedCode = customer.customerCode;
       if (!assignedCode || allocatedSet.has(assignedCode)) {
-        const startSeq = resolved.matchedRule
-          ? seqTracker[resolved.matchedRule.id] || resolved.nextSeq
-          : fallbackSeqByCode[resolved.code] || 1;
-        const alloc = findNextAvailableCode(resolved.code, startSeq, codeRules.digits, allocatedSet);
+        const alloc = allocateNextCode(resolved.code, codeRules.digits, allocatedSet);
         assignedCode = alloc.code;
         if (resolved.matchedRule) {
           seqTracker[resolved.matchedRule.id] = alloc.nextSeqAfterAllocation;
-        } else {
-          fallbackSeqByCode[resolved.code] = alloc.nextSeqAfterAllocation;
         }
       }
       allocatedSet.add(assignedCode.toUpperCase());
@@ -2965,9 +2947,7 @@ export function ForeignTradeCRM() {
       setCodeRules((prev) => ({
         ...prev,
         countries: (prev.countries || []).map((item) =>
-          seqTracker[item.id]
-            ? { ...item, nextSeq: Math.max(Number(item.nextSeq) || 1, seqTracker[item.id]) }
-            : item
+          seqTracker[item.id] ? { ...item, nextSeq: seqTracker[item.id] } : item
         ),
       }));
     }
@@ -3479,7 +3459,7 @@ export function ForeignTradeCRM() {
                 <div>
                   <h2 className="text-sm font-bold text-stone-900">客户回收站（防误删保护）</h2>
                   <p className="text-stone-500 mt-0.5">
-                    删除的客户在此保留，可一键恢复；管理员可彻底删除（永久抹除，不可恢复，编号不复用）
+                    删除的客户在此保留，可一键恢复；管理员可彻底删除（永久抹除，不可恢复）
                   </p>
                 </div>
                 <span className="px-2.5 py-1 rounded-lg bg-stone-100 text-stone-700 font-semibold">
@@ -4945,9 +4925,12 @@ function CustomerFormModal({
 
   const autoGeneratedCode = useMemo(() => {
     if (isEditing) return customer?.customerCode || '';
-    const allocatedSet = getAllAllocatedCodes(existingCustomers, usedCodesHistory);
     const resolved = resolveCountryRule(formState.country, codeRules);
-    return findNextAvailableCode(resolved.code, resolved.nextSeq, codeRules.digits, allocatedSet).code;
+    return allocateNextCode(
+      resolved.code,
+      codeRules.digits,
+      (existingCustomers || []).map((c) => c.customerCode).filter(Boolean)
+    ).code;
   }, [isEditing, customer, formState.country, codeRules, existingCustomers, usedCodesHistory]);
 
   useEffect(() => {
@@ -6228,7 +6211,7 @@ function MergeCustomerModal({ source, candidates = [], onClose, onMerge }) {
         </div>
         <p className="text-stone-600 leading-relaxed">
           将「{sourceLabel}」合并到所选目标客户：保留目标记录，源记录非空字段补入目标
-          （目标已有值优先），备注拼接、跟进记录合并，随后源记录彻底删除、编号不复用。
+          （目标已有值优先），备注拼接、跟进记录合并，随后源记录彻底删除、编号顺延补齐。
         </p>
         <input
           type="text"
@@ -6880,7 +6863,7 @@ function CodeRulesModal({
             <h3 className="text-base font-bold text-stone-900">国家 / 地区客户编号规则</h3>
             <div className="flex flex-wrap items-center gap-2 mt-1">
               <p className="text-stone-500">
-                已分配永久编号：<span className="font-semibold text-stone-800">{allocatedCount}</span> 个（编号顺延，删除客户后不会回收复用）
+                已分配永久编号：<span className="font-semibold text-stone-800">{allocatedCount}</span> 个（按现存最大编号连续分配，不跳号不缺号）
               </p>
               {isAdmin && (
                 confirmingReset ? (
