@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateNextCode, maxSeqForPrefix, parseCustomerCode, normalizeDefaultCountryCode, UNKNOWN_COUNTRY_CODE } from '../src/codeUtils.js';
+import { allocateNextCode, maxSeqForPrefix, parseCustomerCode, normalizeDefaultCountryCode, UNKNOWN_COUNTRY_CODE, isUnknownCountryCode, withCodeAlias } from '../src/codeUtils.js';
 
 const codes = (list) => list.map((customerCode) => ({ customerCode }));
 
@@ -17,11 +17,22 @@ test('stale counter/history gap is not skipped: SA up to 0050 allocates 0051', (
   assert.equal(allocateNextCode('SA', 4, existing).code, 'SA-0051');
 });
 
-test('after deleting the highest customer, next add does not skip', () => {
-  const before = codes(['SA-0001', 'SA-0002', 'SA-0003']);
-  assert.equal(allocateNextCode('SA', 4, before.map((c) => c.customerCode)).code, 'SA-0004');
-  const afterDelete = before.slice(0, 2); // SA-0003 deleted
-  assert.equal(allocateNextCode('SA', 4, afterDelete.map((c) => c.customerCode)).code, 'SA-0003');
+test('codes only increase: deleted highest code is never reused (history counts)', () => {
+  // Rule 2026-12-23: gaps kept, no renumber, never reuse. Callers pass
+  // existing + used-codes history + aliases, so SA-0003 stays burned.
+  const allocated = ['SA-0001', 'SA-0002', 'SA-0003']; // 0003 deleted, in history
+  assert.equal(allocateNextCode('SA', 4, allocated).code, 'SA-0004');
+  // A mid gap is not backfilled either.
+  assert.equal(allocateNextCode('SA', 4, ['SA-0001', 'SA-0005']).code, 'SA-0006');
+});
+
+test('UN detection and alias keeping', () => {
+  assert.equal(isUnknownCountryCode('UN-0001'), true);
+  assert.equal(isUnknownCountryCode('SA-0001'), false);
+  const c = withCodeAlias({ customerCode: 'SA-0062', codeAliases: [] }, 'UN-0001');
+  assert.deepEqual(c.codeAliases, ['UN-0001']);
+  assert.deepEqual(withCodeAlias(c, 'UN-0001').codeAliases, ['UN-0001']);
+  assert.deepEqual(withCodeAlias(c, 'SA-0062').codeAliases, ['UN-0001']);
 });
 
 test('after merge + renumber closing a gap, next add stays sequential', () => {

@@ -1,9 +1,8 @@
 // Customer code allocation.
-// Rule (user, 2026-12-21): codes must be sequential per country with no gaps,
-// so the count tells how many customers a country has. Allocation is based on
-// the maximum existing code for the prefix + 1. A stored counter (nextSeq) or
-// a used-codes history must never push allocation past a gap left by a
-// delete/merge/renumber.
+// Rule (user, 2026-12-23, supersedes 2026-12-21 no-gap rule): codes are
+// system-allocated, only ever increase, and are never reused. Delete/merge
+// gaps are kept (no renumbering), so allocation must consider existing
+// customers AND the used-codes history / aliases: next = max seen + 1.
 
 // Rule (user, 2026-12-23): customers whose country is not confirmed yet use
 // the UN prefix. GL was the old default; a stored defaultCode of GL (local or
@@ -48,4 +47,19 @@ export function allocateNextCode(prefix, digits, allocatedCodes = []) {
   const taken = new Set(list.map((c) => String(c.customerCode).trim().toUpperCase()));
   while (taken.has(formatCode(prefix, seq, digits))) seq += 1;
   return { code: formatCode(prefix, seq, digits), seq, nextSeqAfterAllocation: seq + 1 };
+}
+
+export function isUnknownCountryCode(code) {
+  return parseCustomerCode(code)?.prefix === UNKNOWN_COUNTRY_CODE;
+}
+
+// Append an old code to a customer's searchable alias list (UN -> formal
+// code conversion, admin renumber, merge). Aliases are never reallocated.
+export function withCodeAlias(customer, oldCode) {
+  const alias = String(oldCode || '').trim().toUpperCase();
+  const current = String(customer?.customerCode || '').trim().toUpperCase();
+  const existing = Array.isArray(customer?.codeAliases) ? customer.codeAliases : [];
+  const aliases = Array.from(new Set(existing.map((c) => String(c).trim().toUpperCase()).filter(Boolean)));
+  if (alias && alias !== current && !aliases.includes(alias)) aliases.push(alias);
+  return { ...customer, codeAliases: aliases };
 }

@@ -34,6 +34,7 @@ import {
   chunkArray,
   dedupeImportedCustomers,
   findDuplicateMatches,
+  findHardDuplicateMatches,
   mergeCustomerRecords,
   buildAutoBackupSnapshot,
   shouldWriteAutoBackup,
@@ -67,7 +68,7 @@ import {
   normalizeFollowupMethod, mergeFollowupMethods,
 } from './followupUtils.js';
 import { CUSTOMER_LINK_FIELDS, filledCustomerLinks } from './customerLinks.js';
-import { allocateNextCode, normalizeDefaultCountryCode, UNKNOWN_COUNTRY_CODE } from './codeUtils.js';
+import { allocateNextCode, normalizeDefaultCountryCode, UNKNOWN_COUNTRY_CODE, isUnknownCountryCode, withCodeAlias } from './codeUtils.js';
 
 // ============================================================================
 // 1. 常量与基础业务配置
@@ -113,7 +114,7 @@ const DEFAULT_CUSTOM_FIELDS_CONFIG = {
 };
 
 const BUILTIN_FIELD_DEFAULTS = {
-  customerCode: { label: '客户编号（可编辑）', placeholder: '自动生成' },
+  customerCode: { label: '客户编号（系统自动生成）', placeholder: '自动生成' },
   companyName: { label: '客户公司名称', placeholder: '例如：Global Steel Co.' },
   contactName: { label: '联系人姓名', placeholder: '例如：David Miller' },
   jobTitle: { label: '职位', placeholder: '例如：Procurement Director' },
@@ -472,6 +473,10 @@ function getAllAllocatedCodes(customersList = [], usedCodesHistory = []) {
   (customersList || []).forEach((c) => {
     const val = String(c?.customerCode || '').trim().toUpperCase();
     if (val) set.add(val);
+    (Array.isArray(c?.codeAliases) ? c.codeAliases : []).forEach((alias) => {
+      const a = String(alias || '').trim().toUpperCase();
+      if (a) set.add(a);
+    });
   });
   (usedCodesHistory || []).forEach((code) => {
     const val = String(code || '').trim().toUpperCase();
@@ -2457,6 +2462,7 @@ export function ForeignTradeCRM() {
         const q = searchQuery.toLowerCase().trim();
         const hay = [
           c.customerCode,
+          ...(Array.isArray(c.codeAliases) ? c.codeAliases : []),
           c.companyName,
           c.contactName,
           c.jobTitle,
@@ -2550,15 +2556,52 @@ export function ForeignTradeCRM() {
   };
 
   const handleSaveCustomer = (formState) => {
+    // Hard duplicate block: same email or phone/WhatsApp as an active record
+    // cannot create/edit into a second record (merge or add contact instead).
+    const hardDupes = findHardDuplicateMatches(
+      formState, customersRef.current, editingCustomer?.id || null
+    );
+    if (hardDupes.length > 0) {
+      const d = hardDupes[0];
+      showToast(
+        `已拦截：${d.reasons.join('、')}，已有客户 ${d.customerCode || ''} ${d.companyName || d.contactName || ''}。请合并或在原记录补联系人，不要重复建档`,
+        'warning'
+      );
+      return;
+    }
     const score = computeScoreFromSelections(formState.scoringSelections, scoringDimensions);
     const tier = formState.manualSuperTier ? 'S+' : calculateTierFromScore(score);
 
     if (editingCustomer) {
       const existing =
         customersRef.current.find((c) => c.id === editingCustomer.id) || editingCustomer;
-      const updated = applyNextFollowupDate({
+      // Code rules: only admin may hand-change a code. UN code + confirmed
+      // country auto-converts to the formal country code; old code becomes
+      // a searchable alias, followups untouched.
+      const resolvedEdit = resolveCountryRule(formState.country, codeRules);
+      let nextCode = existing.customerCode;
+      if (isAdmin && String(formState.customerCode || '').trim()) {
+        nextCode = String(formState.customerCode).trim().toUpperCase();
+      }
+      if (isUnknownCountryCode(existing.customerCode) &&
+          resolvedEdit.code !== UNKNOWN_COUNTRY_CODE &&
+          nextCode === existing.customerCode) {
+        nextCode = allocateNextCode(
+          resolvedEdit.code, codeRules.digits,
+          getAllAllocatedCodes(customersRef.current, usedCodesHistory)
+        ).code;
+      }
+      const codeTaken = customersRef.current.some(
+        (c) => c.id !== existing.id &&
+          String(c.customerCode || '').trim().toUpperCase() === nextCode
+      );
+      if (codeTaken) {
+        showToast(`编号 ${nextCode} 已被其他客户占用，不能重复`, 'warning');
+        return;
+      }
+      const updated = applyNextFollowupDate(withCodeAlias({
         ...existing,
-        customerCode: String(formState.customerCode || '').trim() || existing.customerCode,
+        customerCode: nextCode,
         companyName: formState.companyName,
         contactName: formState.contactName,
         jobTitle: formState.jobTitle,
@@ -2581,27 +2624,35 @@ export function ForeignTradeCRM() {
         manualSuperTier: Boolean(formState.manualSuperTier),
         score,
         tier,
-      }, String(formState.nextFollowup || '').trim());
+      }, existing.customerCode), String(formState.nextFollowup || '').trim());
       setCustomers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-      if (formState.customerCode && formState.customerCode.trim()) {
-        setUsedCodesHistory((prev) =>
-          Array.from(new Set([...prev, formState.customerCode.trim().toUpperCase()]))
-        );
-      }
+      setUsedCodesHistory((prev) =>
+        Array.from(new Set([...prev, nextCode, existing.customerCode].filter(Boolean)
+          .map((c) => String(c).toUpperCase())))
+      );
       setEditingCustomer(null);
       setIsCustomerModalOpen(false);
       reportCustomerWrite(upsertCustomerToCloud(updated), '已更新客户档案');
       return;
     }
 
-    // 编号按现存该国最大编号+1生成，不用可能过期的计数器/历史台账，避免跳号缺号。
+    // 编号系统自动生成：现存+历史台账+别名最大号+1，只增不减、永不复用；
+    // 空号保留不补。普通业务员手填编号一律忽略，仅管理员可指定。
     const resolved = resolveCountryRule(formState.country, codeRules);
     const allocation = allocateNextCode(
       resolved.code,
       codeRules.digits,
-      customers.map((c) => c.customerCode).filter(Boolean)
+      getAllAllocatedCodes(customersRef.current, usedCodesHistory)
     );
-    const finalCustomerCode = String(formState.customerCode || '').trim() || allocation.code;
+    const manualCode = isAdmin ? String(formState.customerCode || '').trim().toUpperCase() : '';
+    const finalCustomerCode =
+      manualCode && manualCode !== allocation.code ? manualCode : allocation.code;
+    if (customersRef.current.some(
+      (c) => String(c.customerCode || '').trim().toUpperCase() === finalCustomerCode
+    )) {
+      showToast(`编号 ${finalCustomerCode} 已被占用，不能重复`, 'warning');
+      return;
+    }
 
     const newCustomer = {
       id: newId('cust'),
@@ -2758,7 +2809,7 @@ export function ForeignTradeCRM() {
     const label = customer.companyName || customer.contactName || '未命名客户';
     setConfirmDialog({
       title: '彻底删除客户（不可恢复）',
-      description: `确认彻底删除客户「${label}」（编号 ${customer.customerCode || '无'}）吗？该客户将从云端数据库和本机缓存中永久删除，无法恢复。删除后编号顺延补齐。`,
+      description: `确认彻底删除客户「${label}」（编号 ${customer.customerCode || '无'}）吗？该客户将从云端数据库和本机缓存中永久删除，无法恢复。删除后编号空缺保留、不补号不重排，编号永不复用。`,
       confirmText: '彻底删除',
       onConfirm: async () => {
         setConfirmDialog(null);
@@ -2792,7 +2843,7 @@ export function ForeignTradeCRM() {
     const targetLabel = `${target.companyName || target.contactName || '未命名客户'}（${target.customerCode || '无编号'}）`;
     setConfirmDialog({
       title: '确认合并重复客户（不可恢复）',
-      description: `将「${sourceLabel}」合并到「${targetLabel}」：保留目标记录，源记录的联系人/电话/邮箱等非空字段补入目标（目标已有值优先），备注拼接、跟进记录合并，然后源记录彻底删除、编号顺延补齐。确认合并吗？`,
+      description: `将「${sourceLabel}」合并到「${targetLabel}」：保留目标记录，源记录的联系人/电话/邮箱等非空字段补入目标（目标已有值优先），备注拼接、跟进记录合并，然后源记录彻底删除，其编号转为别名保留、空缺不补不重排。确认合并吗？`,
       confirmText: '确认合并',
       onConfirm: async () => {
         setConfirmDialog(null);
@@ -2991,7 +3042,9 @@ export function ForeignTradeCRM() {
         if (!companyName && !contactName) return null;
 
         const country = String(row['国家/地区'] || row['国家'] || row.country || '').trim();
-        const existingCode = String(row['客户编号'] || row.customerCode || '').trim().toUpperCase();
+        const existingCode = isAdmin
+          ? String(row['客户编号'] || row.customerCode || '').trim().toUpperCase()
+          : ''; // 普通业务员导入编号一律系统自动生成
         const resolved = resolveCountryRule(country, codeRules);
         const rawScore = Number(row['客户评分'] || row.score || 60);
         const safeScore = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, rawScore)) : 60;
@@ -3049,8 +3102,8 @@ export function ForeignTradeCRM() {
     // burn customer codes.
     const { accepted, duplicates } = dedupeImportedCustomers(candidates, customersRef.current);
 
-    // 只看现存客户编号（不含历史台账），按最大编号+1连续分配，不跳号。
-    const allocatedSet = getAllAllocatedCodes(customersRef.current, []);
+    // 现存+历史台账+别名最大号+1分配，只增不减、空号保留、永不复用。
+    const allocatedSet = getAllAllocatedCodes(customersRef.current, usedCodesHistory);
     const seqTracker = {};
     const newlyAllocatedCodes = [];
 
@@ -3699,6 +3752,7 @@ export function ForeignTradeCRM() {
           customFieldsConfig={customFieldsConfig}
           existingCustomers={customers}
           usedCodesHistory={usedCodesHistory}
+          isAdmin={isAdmin}
           zIndexClass="z-[60]"
           onClose={() => {
             setIsCustomerModalOpen(false);
@@ -4994,6 +5048,7 @@ function CustomerFormModal({
   customFieldsConfig,
   existingCustomers,
   usedCodesHistory,
+  isAdmin = false,
   zIndexClass = 'z-50',
   onClose,
   onSave,
@@ -5061,9 +5116,8 @@ function CustomerFormModal({
     if (isEditing) return customer?.customerCode || '';
     const resolved = resolveCountryRule(formState.country, codeRules);
     return allocateNextCode(
-      resolved.code,
-      codeRules.digits,
-      (existingCustomers || []).map((c) => c.customerCode).filter(Boolean)
+      resolved.code, codeRules.digits,
+      getAllAllocatedCodes(existingCustomers || [], usedCodesHistory)
     ).code;
   }, [isEditing, customer, formState.country, codeRules, existingCustomers, usedCodesHistory]);
 
@@ -5146,7 +5200,10 @@ function CustomerFormModal({
             <input
               type="text"
               value={formState.customerCode}
+              readOnly={!isAdmin}
+              title={isAdmin ? '管理员可改编号' : '编号由系统自动生成，业务员不可修改'}
               onChange={(e) => {
+                if (!isAdmin) return;
                 setIsCodeManuallyEdited(true);
                 setFormState((prev) => ({ ...prev, customerCode: e.target.value }));
               }}
@@ -6315,7 +6372,7 @@ function MergeCustomerModal({ source, candidates = [], onClose, onMerge }) {
         </div>
         <p className="text-stone-600 leading-relaxed">
           将「{sourceLabel}」合并到所选目标客户：保留目标记录，源记录非空字段补入目标
-          （目标已有值优先），备注拼接、跟进记录合并，随后源记录彻底删除、编号顺延补齐。
+          （目标已有值优先），备注拼接、跟进记录合并，随后源记录彻底删除，其编号转为别名保留、空缺不补不重排。
         </p>
         <input
           type="text"

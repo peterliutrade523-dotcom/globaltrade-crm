@@ -227,9 +227,9 @@ function duplicateReason(candidate, existing) {
   const emailB = normalizeEmail(existing.email);
   if (emailA && emailB && emailA === emailB) return "邮箱相同";
 
-  const phoneA0 = normalizePhone(candidate.phone);
-  const phoneB0 = normalizePhone(existing.phone);
-  if (phoneA0 && phoneB0 && phoneA0 === phoneB0) return "电话相同";
+  const phonesA = [candidate.phone, candidate.whatsapp].map(normalizePhone).filter(Boolean);
+  const phonesB = [existing.phone, existing.whatsapp].map(normalizePhone).filter(Boolean);
+  if (phonesA.some((a) => phonesB.includes(a))) return "电话/WhatsApp相同";
 
   const companyA = normalizeText(candidate.companyName);
   const companyB = normalizeText(existing.companyName);
@@ -290,6 +290,31 @@ export function findDuplicateMatches(form, existingCustomers, editingId) {
     if (email && String(c.email || "").trim().toLowerCase() === email) reasons.push("邮箱");
     if (reasons.length > 0) {
       matches.push({ id: c.id, customerCode: c.customerCode, companyName: c.companyName, ownerName: c.ownerName, reasons });
+    }
+  });
+  return matches;
+}
+
+/**
+ * Hard duplicates (user rule 2026-12-23): same email or same phone/WhatsApp
+ * (symbols stripped, phone and WhatsApp cross-compared) as an active record
+ * blocks creating a second record. Company-name similarity stays a warning
+ * (findDuplicateMatches), since one company may have several contacts.
+ */
+export function findHardDuplicateMatches(form, existingCustomers, editingId) {
+  const email = normalizeEmail(form?.email);
+  const phones = [form?.phone, form?.whatsapp].map(normalizePhone).filter((v) => v.length >= 6);
+  if (!email && phones.length === 0) return [];
+  const matches = [];
+  (Array.isArray(existingCustomers) ? existingCustomers : []).forEach((c) => {
+    if (!c || c.isDeleted || c.deletedAt) return;
+    if (editingId && c.id === editingId) return;
+    const reasons = [];
+    if (email && normalizeEmail(c.email) === email) reasons.push("邮箱相同");
+    const cPhones = [c.phone, c.whatsapp].map(normalizePhone).filter(Boolean);
+    if (phones.some((v) => cPhones.includes(v))) reasons.push("电话/WhatsApp相同");
+    if (reasons.length > 0) {
+      matches.push({ id: c.id, customerCode: c.customerCode, companyName: c.companyName, contactName: c.contactName, reasons });
     }
   });
   return matches;
@@ -376,6 +401,15 @@ export function mergeCustomerRecords(target, source) {
   merged.followups = Array.from(followupByKey.values()).sort((a, b) =>
     String(b?.date || "").localeCompare(String(a?.date || "")),
   );
+
+  const aliasSet = new Set(
+    [...(Array.isArray(merged.codeAliases) ? merged.codeAliases : []),
+     ...(Array.isArray(src.codeAliases) ? src.codeAliases : []),
+     src.customerCode]
+      .map((c) => String(c || "").trim().toUpperCase())
+      .filter((c) => c && c !== String(merged.customerCode || "").trim().toUpperCase()),
+  );
+  merged.codeAliases = Array.from(aliasSet);
 
   merged.customValues = {
     ...(src.customValues || {}),

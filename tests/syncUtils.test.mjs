@@ -15,6 +15,7 @@ import {
   shouldWriteAutoBackup,
   normalizeFollowupMethod,
   summarizeFollowups,
+  findHardDuplicateMatches,
 } from "../src/syncUtils.js";
 
 test("sync echo: three polling clients never overwrite a teammate member change", () => {
@@ -511,4 +512,26 @@ test('duplicate warning: trash records never trigger, active still do', async ()
   assert.equal(m.length, 1);
   assert.equal(m[0].customerCode, 'SA-0099');
   assert.deepEqual(m[0].reasons, ['电话/WhatsApp']);
+});
+
+test("hard duplicate: same email or phone/WhatsApp (symbols stripped, cross-field) blocks", () => {
+  const existing = [{ id: "c1", customerCode: "SA-0001", companyName: "A", email: "Info@A.com", phone: "+966 55 123 4567", whatsapp: "" }];
+  assert.equal(findHardDuplicateMatches({ email: "info@a.com" }, existing, null)[0].customerCode, "SA-0001");
+  assert.equal(findHardDuplicateMatches({ whatsapp: "+966551234567" }, existing, null).length, 1);
+  assert.equal(findHardDuplicateMatches({ phone: "00966551234567" }, existing, null).length, 1);
+  assert.equal(findHardDuplicateMatches({ email: "b@b.com", phone: "+966550000000" }, existing, null).length, 0);
+  // Editing the same record is not a duplicate; trash does not block.
+  assert.equal(findHardDuplicateMatches({ email: "info@a.com" }, existing, "c1").length, 0);
+  assert.equal(findHardDuplicateMatches({ email: "info@a.com" }, [{ ...existing[0], isDeleted: true }], null).length, 0);
+  // Import dedupe also cross-compares WhatsApp vs phone.
+  const { accepted, duplicates } = dedupeImportedCustomers(
+    [{ companyName: "B", whatsapp: "+966551234567" }], existing);
+  assert.equal(accepted.length, 0); assert.equal(duplicates.length, 1);
+});
+
+test("merge keeps source code as searchable alias", () => {
+  const merged = mergeCustomerRecords(
+    { id: "t", customerCode: "SA-0001", followups: [] },
+    { id: "s", customerCode: "SA-0009", codeAliases: ["UN-0002"], followups: [] });
+  assert.deepEqual(merged.codeAliases.sort(), ["SA-0009", "UN-0002"]);
 });
