@@ -67,7 +67,7 @@ import {
   applyNextFollowupDate, snoozeNextFollowupDate,
   normalizeFollowupMethod, mergeFollowupMethods,
 } from './followupUtils.js';
-import { CUSTOMER_LINK_FIELDS, filledCustomerLinks } from './customerLinks.js';
+import { CUSTOMER_LINK_FIELDS, filledCustomerLinks, zohoComposeUrl } from './customerLinks.js';
 import { allocateNextCode, normalizeDefaultCountryCode, UNKNOWN_COUNTRY_CODE, isUnknownCountryCode, withCodeAlias } from './codeUtils.js';
 
 // ============================================================================
@@ -2528,7 +2528,7 @@ export function ForeignTradeCRM() {
       showToast('该客户尚未填写邮箱', 'warning');
       return;
     }
-    window.location.href = `mailto:${email}`;
+    window.open(zohoComposeUrl(customer), '_blank', 'noopener,noreferrer');
   };
 
   const handleSnoozeFollowup = (customerId, days = 1) => {

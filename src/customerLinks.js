@@ -31,6 +31,23 @@ export function whatsappHref(value) {
   return `https://wa.me/${digits}`;
 }
 
+// Zoho Mail web composer with the recipient pre-filled (user rule
+// 2026-12-23: Email button must open Zoho, not the OS default mail app).
+// Uses Zoho's documented mailto-handler endpoint; ct carries a mailto URI
+// so the remark name "CODE Company" rides along when Zoho parses it.
+export function zohoComposeUrl(customer) {
+  const email = String(customer?.email || '').trim();
+  if (!email) return '';
+  const remark = [customer?.customerCode, customer?.companyName || customer?.contactName]
+    .map((part) => String(part || '').trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/["<>]/g, '');
+  const recipient = remark ? `"${remark}" <${email}>` : email;
+  const ct = encodeURIComponent(`mailto:${recipient}`);
+  return `https://mail.zoho.com/mail/compose.do?extsrc=mailto&mode=compose&tp=zb&ct=${ct}`;
+}
+
 export function customerLinkHref(fieldId, value) {
   return fieldId === 'whatsapp' ? whatsappHref(value) : normalizeExternalUrl(value);
 }

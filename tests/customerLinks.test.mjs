@@ -39,3 +39,11 @@ test('filled links skip empty fields and old records', () => {
   assert.deepEqual(links.map((l) => l.id), ['website', 'whatsapp', 'facebook']);
   assert.equal(links[1].href, 'https://wa.me/8613403161956');
 });
+
+import { zohoComposeUrl } from '../src/customerLinks.js';
+test('zoho compose url carries recipient and remark name', () => {
+  const url = zohoComposeUrl({ email: 'a@b.com', customerCode: 'SA-0001', companyName: 'Acme Co' });
+  assert.ok(url.startsWith('https://mail.zoho.com/mail/compose.do?'));
+  assert.ok(decodeURIComponent(url).includes('mailto:"SA-0001 Acme Co" <a@b.com>'));
+  assert.equal(zohoComposeUrl({ email: '' }), '');
+});
