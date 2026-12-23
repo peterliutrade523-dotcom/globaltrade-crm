@@ -31,11 +31,14 @@ export function whatsappHref(value) {
   return `https://wa.me/${digits}`;
 }
 
-// Zoho Mail web composer with the recipient pre-filled (user rule
-// 2026-12-23: Email button must open Zoho, not the OS default mail app).
-// Uses Zoho's documented mailto-handler endpoint; ct carries a mailto URI
-// so the remark name "CODE Company" rides along when Zoho parses it.
-export function zohoComposeUrl(customer) {
+// Zoho Mail web composer (user rule 2026-12-23: Email button must open
+// Zoho, not the OS default mail app). The legacy mailto-handler endpoint
+// /mail/compose.do now returns Zoho's "Page not found" (user screenshot
+// 2026-12-23); the current webmail route is /zm/#compose. Zoho does not
+// document a recipient parameter for that route, so carry the recipient
+// in `to` (parsed when supported) and let the click handler also copy
+// it to the clipboard as a paste fallback.
+export function zohoRecipient(customer) {
   const email = String(customer?.email || '').trim();
   if (!email) return '';
   const remark = [customer?.customerCode, customer?.companyName || customer?.contactName]
@@ -43,9 +46,13 @@ export function zohoComposeUrl(customer) {
     .filter(Boolean)
     .join(' ')
     .replace(/["<>]/g, '');
-  const recipient = remark ? `"${remark}" <${email}>` : email;
-  const ct = encodeURIComponent(`mailto:${recipient}`);
-  return `https://mail.zoho.com/mail/compose.do?extsrc=mailto&mode=compose&tp=zb&ct=${ct}`;
+  return remark ? `"${remark}" <${email}>` : email;
+}
+
+export function zohoComposeUrl(customer) {
+  const recipient = zohoRecipient(customer);
+  if (!recipient) return '';
+  return `https://mail.zoho.com/zm/#compose?to=${encodeURIComponent(recipient)}`;
 }
 
 export function customerLinkHref(fieldId, value) {

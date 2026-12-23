@@ -67,7 +67,7 @@ import {
   applyNextFollowupDate, snoozeNextFollowupDate,
   normalizeFollowupMethod, mergeFollowupMethods,
 } from './followupUtils.js';
-import { CUSTOMER_LINK_FIELDS, filledCustomerLinks, zohoComposeUrl } from './customerLinks.js';
+import { CUSTOMER_LINK_FIELDS, filledCustomerLinks, zohoComposeUrl, zohoRecipient } from './customerLinks.js';
 import { allocateNextCode, normalizeDefaultCountryCode, UNKNOWN_COUNTRY_CODE, isUnknownCountryCode, withCodeAlias } from './codeUtils.js';
 
 // ============================================================================
@@ -2527,6 +2527,13 @@ export function ForeignTradeCRM() {
     if (!email) {
       showToast('该客户尚未填写邮箱', 'warning');
       return;
+    }
+    // Zoho's current composer route may not pre-fill the recipient, so
+    // copy "CODE Company" <email> for one paste into the To field.
+    const recipient = zohoRecipient(customer);
+    if (recipient && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(recipient).catch(() => {});
+      showToast('已打开Zoho写信，收件人已复制，未自动填入时粘贴到收件人栏');
     }
     window.open(zohoComposeUrl(customer), '_blank', 'noopener,noreferrer');
   };

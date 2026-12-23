@@ -40,10 +40,14 @@ test('filled links skip empty fields and old records', () => {
   assert.equal(links[1].href, 'https://wa.me/8613403161956');
 });
 
-import { zohoComposeUrl } from '../src/customerLinks.js';
-test('zoho compose url carries recipient and remark name', () => {
-  const url = zohoComposeUrl({ email: 'a@b.com', customerCode: 'SA-0001', companyName: 'Acme Co' });
-  assert.ok(url.startsWith('https://mail.zoho.com/mail/compose.do?'));
-  assert.ok(decodeURIComponent(url).includes('mailto:"SA-0001 Acme Co" <a@b.com>'));
+import { zohoComposeUrl, zohoRecipient } from '../src/customerLinks.js';
+test('zoho compose url uses current zm route and carries recipient', () => {
+  const customer = { email: 'a@b.com', customerCode: 'SA-0001', companyName: 'Acme Co' };
+  const url = zohoComposeUrl(customer);
+  assert.ok(url.startsWith('https://mail.zoho.com/zm/#compose?to='));
+  assert.ok(!url.includes('compose.do'));
+  assert.ok(decodeURIComponent(url).includes('"SA-0001 Acme Co" <a@b.com>'));
+  assert.equal(zohoRecipient(customer), '"SA-0001 Acme Co" <a@b.com>');
   assert.equal(zohoComposeUrl({ email: '' }), '');
+  assert.equal(zohoRecipient({ email: '' }), '');
 });
