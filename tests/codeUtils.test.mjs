@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateNextCode, maxSeqForPrefix, parseCustomerCode } from '../src/codeUtils.js';
+import { allocateNextCode, maxSeqForPrefix, parseCustomerCode, normalizeDefaultCountryCode, UNKNOWN_COUNTRY_CODE } from '../src/codeUtils.js';
 
 const codes = (list) => list.map((customerCode) => ({ customerCode }));
 
@@ -46,4 +46,16 @@ test('batch allocation stays sequential and per-country', () => {
   assert.equal(b.code, 'PK-0004');
   assert.equal(allocateNextCode('EG', 4, taken).code, 'EG-0002');
   assert.equal(allocateNextCode('QA', 4, taken).code, 'QA-0001');
+});
+
+test('unknown-country default is UN; legacy stored GL migrates to UN', () => {
+  assert.equal(UNKNOWN_COUNTRY_CODE, 'UN');
+  assert.equal(normalizeDefaultCountryCode('GL'), 'UN');
+  assert.equal(normalizeDefaultCountryCode('gl'), 'UN');
+  assert.equal(normalizeDefaultCountryCode(''), 'UN');
+  assert.equal(normalizeDefaultCountryCode(null), 'UN');
+  assert.equal(normalizeDefaultCountryCode(undefined), 'UN');
+  assert.equal(normalizeDefaultCountryCode('UN'), 'UN');
+  // An explicitly configured other default is respected.
+  assert.equal(normalizeDefaultCountryCode('sa'), 'SA');
 });

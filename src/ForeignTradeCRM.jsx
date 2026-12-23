@@ -67,7 +67,7 @@ import {
   normalizeFollowupMethod, mergeFollowupMethods,
 } from './followupUtils.js';
 import { CUSTOMER_LINK_FIELDS, filledCustomerLinks } from './customerLinks.js';
-import { allocateNextCode } from './codeUtils.js';
+import { allocateNextCode, normalizeDefaultCountryCode, UNKNOWN_COUNTRY_CODE } from './codeUtils.js';
 
 // ============================================================================
 // 1. 常量与基础业务配置
@@ -350,7 +350,7 @@ function normalizeCountryKey(countryName) {
   return String(countryName || '').trim().toLowerCase();
 }
 
-function sanitizeCountryCode(rawCode, fallback = 'GL') {
+function sanitizeCountryCode(rawCode, fallback = UNKNOWN_COUNTRY_CODE) {
   const cleaned = String(rawCode || '')
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '');
@@ -358,7 +358,7 @@ function sanitizeCountryCode(rawCode, fallback = 'GL') {
 }
 
 function formatCustomerCode(prefix, seq, digits = 4) {
-  const safePrefix = sanitizeCountryCode(prefix, 'GL');
+  const safePrefix = sanitizeCountryCode(prefix, UNKNOWN_COUNTRY_CODE);
   const safeDigits = Math.max(2, Math.min(8, Number(digits) || 4));
   const safeSeq = Math.max(1, Number(seq) || 1);
   return `${safePrefix}-${String(safeSeq).padStart(safeDigits, '0')}`;
@@ -366,7 +366,7 @@ function formatCustomerCode(prefix, seq, digits = 4) {
 
 function mergeWorldCountriesIntoRules(baseRules) {
   const safeDigits = Math.max(2, Math.min(8, Number(baseRules?.digits) || 4));
-  const safeDefaultCode = sanitizeCountryCode(baseRules?.defaultCode || 'GL', 'GL');
+  const safeDefaultCode = normalizeDefaultCountryCode(baseRules?.defaultCode);
   const existingList = Array.isArray(baseRules?.countries) ? baseRules.countries : [];
 
   const merged = existingList.map((item, idx) => {
@@ -374,7 +374,7 @@ function mergeWorldCountriesIntoRules(baseRules) {
     // 防呆：国家能匹配 ISO 简写时强制用正确简写，纠正历史错前缀（如 GC）。
     const isoEntry = WORLD_COUNTRY_LOOKUP.get(normalizeCountryKey(country));
     return {
-      id: item.id || `c_${idx}_${sanitizeCountryCode(item.code, 'GL').toLowerCase()}`,
+      id: item.id || `c_${idx}_${sanitizeCountryCode(item.code, UNKNOWN_COUNTRY_CODE).toLowerCase()}`,
       country,
       code: isoEntry ? isoEntry.code : sanitizeCountryCode(item.code, safeDefaultCode),
       nextSeq: Math.max(1, Number(item.nextSeq) || 1),
@@ -412,7 +412,7 @@ function mergeWorldCountriesIntoRules(baseRules) {
 
 const DEFAULT_CODE_RULES_CONFIG = mergeWorldCountriesIntoRules({
   digits: 4,
-  defaultCode: 'GL',
+  defaultCode: UNKNOWN_COUNTRY_CODE,
   countries: [],
 });
 
@@ -430,7 +430,7 @@ function resolveCountryRule(countryName, codeRulesConfig = DEFAULT_CODE_RULES_CO
       country: directMatched.country,
       code: isoEntry
         ? isoEntry.code
-        : sanitizeCountryCode(directMatched.code, codeRulesConfig?.defaultCode || 'GL'),
+        : sanitizeCountryCode(directMatched.code, normalizeDefaultCountryCode(codeRulesConfig?.defaultCode)),
       nextSeq: Math.max(1, Number(directMatched.nextSeq) || 1),
     };
   }
@@ -458,7 +458,7 @@ function resolveCountryRule(countryName, codeRulesConfig = DEFAULT_CODE_RULES_CO
     };
   }
 
-  const fallbackCode = sanitizeCountryCode(codeRulesConfig?.defaultCode || 'GL', 'GL');
+  const fallbackCode = normalizeDefaultCountryCode(codeRulesConfig?.defaultCode);
   return {
     matchedRule: null,
     country: rawName,
@@ -2647,7 +2647,7 @@ export function ForeignTradeCRM() {
             : item
         ),
       }));
-    } else if (resolved.country && resolved.code !== sanitizeCountryCode(codeRules.defaultCode, 'GL')) {
+    } else if (resolved.country && resolved.code !== normalizeDefaultCountryCode(codeRules.defaultCode)) {
       setCodeRules((prev) => ({
         ...prev,
         countries: [
@@ -6883,7 +6883,7 @@ function CodeRulesModal({
   onResetAllocatedCodes,
 }) {
   const [digits, setDigits] = useState(codeRules?.digits || 4);
-  const [defaultCode, setDefaultCode] = useState(codeRules?.defaultCode || 'GL');
+  const [defaultCode, setDefaultCode] = useState(normalizeDefaultCountryCode(codeRules?.defaultCode));
   const [countryFilter, setCountryFilter] = useState('');
   const [editableCountries, setEditableCountries] = useState(() =>
     (codeRules?.countries || []).map((item) => ({ ...item }))
@@ -6951,7 +6951,7 @@ function CodeRulesModal({
       return true;
     });
     onSave(
-      { ...codeRules, digits, defaultCode, countries: editableCountries },
+      { ...codeRules, digits, defaultCode: normalizeDefaultCountryCode(defaultCode), countries: editableCountries },
       prunedHistory
     );
   };
@@ -7027,7 +7027,7 @@ function CodeRulesModal({
               type="text"
               disabled={!isAdmin}
               value={defaultCode}
-              onChange={(e) => setDefaultCode(sanitizeCountryCode(e.target.value, 'GL'))}
+              onChange={(e) => setDefaultCode(sanitizeCountryCode(e.target.value, UNKNOWN_COUNTRY_CODE))}
               className="w-full px-3 py-2 border border-stone-200 rounded-xl bg-white disabled:bg-stone-100 font-mono"
             />
           </div>

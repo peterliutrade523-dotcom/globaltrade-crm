@@ -5,6 +5,19 @@
 // a used-codes history must never push allocation past a gap left by a
 // delete/merge/renumber.
 
+// Rule (user, 2026-12-23): customers whose country is not confirmed yet use
+// the UN prefix. GL was the old default; a stored defaultCode of GL (local or
+// cloud code_rules config) must be treated as UN so no new GL codes appear.
+// Existing customer codes are never rewritten by this migration.
+export const UNKNOWN_COUNTRY_CODE = 'UN';
+export const LEGACY_UNKNOWN_COUNTRY_CODE = 'GL';
+
+export function normalizeDefaultCountryCode(rawCode) {
+  const cleaned = String(rawCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!cleaned || cleaned === LEGACY_UNKNOWN_COUNTRY_CODE) return UNKNOWN_COUNTRY_CODE;
+  return cleaned;
+}
+
 export function parseCustomerCode(code) {
   const m = String(code || '').trim().toUpperCase().match(/^([A-Z0-9]+)-(\d+)$/);
   if (!m) return null;
